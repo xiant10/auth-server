@@ -388,8 +388,11 @@ func (s *Service) liveChain(ctx context.Context, caller Caller, id string) ([]Gr
 }
 
 // Exchange mints a delegated token for a grant. Tokens come only from here, so
-// a stopped grant stops within one token's lifetime.
-func (s *Service) Exchange(ctx context.Context, caller Caller, grantID string) (string, time.Time, *Grant, error) {
+// a stopped grant stops within one token's lifetime. An empty audience mints
+// the grant's usual token. A named one is honoured only when it is the
+// runtime's archive_audience and on the grant, and the token is then for it
+// alone: narrowing never reaches a module past the tool gateway.
+func (s *Service) Exchange(ctx context.Context, caller Caller, grantID, audience string) (string, time.Time, *Grant, error) {
 	chain, err := s.liveChain(ctx, caller, grantID)
 	if err != nil {
 		return "", time.Time{}, nil, err
@@ -400,8 +403,20 @@ func (s *Service) Exchange(ctx context.Context, caller Caller, grantID string) (
 		s.denyGrant(ctx, caller, g, "standing")
 		return "", time.Time{}, nil, ErrGrantInvalid
 	}
+	audiences := s.tokenAudiences(g)
+	if audience != "" {
+		runtime, ok := s.runtimeByID(g.RuntimeID)
+		if !ok || runtime.ArchiveAudience == "" || audience != runtime.ArchiveAudience {
+			return "", time.Time{}, nil, fmt.Errorf("%w: audience %q can't be asked for on this grant's runtime", ErrGrantRequest, audience)
+		}
+		if !slices.Contains(g.Audiences, audience) {
+			s.denyGrant(ctx, caller, g, "audience_not_on_grant")
+			return "", time.Time{}, nil, fmt.Errorf("%w: %s isn't on the grant", ErrGrantRequest, audience)
+		}
+		audiences = []string{audience}
+	}
 	ttl := min(DelegatedTokenTTL, time.Until(g.ExpiresAt))
-	token, expires, err := s.signer.MintDelegated(s.delegation(g, s.tokenAudiences(g)), ttl)
+	token, expires, err := s.signer.MintDelegated(s.delegation(g, audiences), ttl)
 	if err != nil {
 		return "", time.Time{}, nil, err
 	}

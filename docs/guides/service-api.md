@@ -74,6 +74,8 @@ A grant ID is safe to store, because it's useless without the runtime's secret. 
 
 Where `AUTH_TOOL_GATEWAY=true`, a runtime with `tool_audience` in `clients.yaml` gets tokens whose only audience is that, when its grant lists it, plus its `model_audience`, `ai-gateway-llm`, when the grant lists that too, because model calls don't go through the tool gateway. A grant made before the runtime listed the gateway keeps its audiences until it ends, within 24 hours. Compose, Light and quickstart leave it off.
 
+A runtime with `archive_audience`, such as `t10-runner` with `t10-sessions`, may also ask `agent_grant` for that audience by name (`"audience": "t10-sessions"`) when its grant lists it. The token it gets is for the archive alone, gateway or not; no other audience can be asked for this way.
+
 ## Room admission
 
 Voice is optional. With none of `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` set, the server starts with voice off: room admission answers `503 voice_unavailable`, and the `voice: true` runtime needs no service account. Set all three or none; part of them stops the server.

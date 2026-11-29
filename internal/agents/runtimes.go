@@ -41,6 +41,11 @@ type Runtime struct {
 	// stays on tokens beside ToolAudience, because model calls don't go through
 	// the tool gateway.
 	ModelAudience string `yaml:"model_audience" json:"model_audience,omitempty"`
+	// ArchiveAudience is the session archive's audience, for a runtime whose
+	// runs archive their own sessions, as an external agent's runner does. An
+	// agent_grant mint may ask for it by name, and gets a token for it alone,
+	// so the archive token is never the one that reaches the tool gateway.
+	ArchiveAudience string `yaml:"archive_audience" json:"archive_audience,omitempty"`
 }
 
 // LoadExchangers reads which services may exchange a delegated token for one
@@ -110,6 +115,9 @@ func validateRuntimes(runtimes []Runtime) error {
 		}
 		if r.ModelAudience != "" && !slices.Contains(r.Audiences, r.ModelAudience) {
 			return fmt.Errorf("runtime %s: model_audience %q must also be one of its audiences", r.Name, r.ModelAudience)
+		}
+		if r.ArchiveAudience != "" && (!slices.Contains(r.Audiences, r.ArchiveAudience) || r.ArchiveAudience == r.ToolAudience || r.ArchiveAudience == r.ModelAudience) {
+			return fmt.Errorf("runtime %s: archive_audience %q must be one of its audiences, and neither its tool nor its model audience", r.Name, r.ArchiveAudience)
 		}
 	}
 	return nil

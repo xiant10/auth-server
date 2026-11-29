@@ -31,7 +31,8 @@ func writeGrantError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // handleGrantExchange is the agent_grant token request. The runtime proves
-// itself with its secret, and the grant does the rest.
+// itself with its secret, and the grant does the rest. An optional audience
+// asks for the runtime's archive token instead of its usual one.
 func (s *Server) handleGrantExchange(w http.ResponseWriter, r *http.Request, req tokenRequest) {
 	account, err := s.Identity.ServiceLogin(r.Context(), req.ClientID, req.ClientSecret)
 	if errors.Is(err, identity.ErrInvalidClient) {
@@ -42,7 +43,7 @@ func (s *Server) handleGrantExchange(w http.ResponseWriter, r *http.Request, req
 		writeInternal(w, r, err)
 		return
 	}
-	token, expires, grant, err := s.Agents.Exchange(r.Context(), agents.Caller{ID: account.ID, Name: account.Name}, req.GrantID)
+	token, expires, grant, err := s.Agents.Exchange(r.Context(), agents.Caller{ID: account.ID, Name: account.Name}, req.GrantID, req.Audience)
 	if err != nil {
 		writeGrantError(w, r, err)
 		return

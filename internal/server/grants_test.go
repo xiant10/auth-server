@@ -29,14 +29,16 @@ const (
 	otherService  = "deals"
 	// runnerRuntime is an external teammate's, which t10-automations holds.
 	runnerRuntime = "t10-runner"
+	// archiveService is the session archive, whose token a runner asks for.
+	archiveService = "t10-sessions"
 )
 
 var testRuntimes = []agents.Runtime{
 	{Name: voiceRuntime, Voice: true, Actions: []string{"agent:use"}, Audiences: []string{piRuntime}},
 	{Name: piRuntime, Actions: []string{"agent:use", "crm:read", "crm:act", "crm:apply", "deals:apply"}, Audiences: []string{piRuntime, listedService}},
 	{Name: gatedRuntime, ToolAudience: toolGateway, ModelAudience: modelGateway, Actions: []string{"agent:use", "crm:read"}, Audiences: []string{gatedRuntime, listedService, toolGateway, modelGateway}},
-	{Name: firingRuntime, Optional: true, Actions: []string{"agent:use", "crm:read", "crm:apply"}, Audiences: []string{piRuntime, runnerRuntime, listedService, toolGateway}},
-	{Name: runnerRuntime, Optional: true, ToolAudience: toolGateway, Actions: []string{"crm:read"}, Audiences: []string{runnerRuntime, listedService, toolGateway}},
+	{Name: firingRuntime, Optional: true, Actions: []string{"agent:use", "crm:read", "crm:apply"}, Audiences: []string{piRuntime, runnerRuntime, listedService, toolGateway, archiveService}},
+	{Name: runnerRuntime, Optional: true, ToolAudience: toolGateway, ArchiveAudience: archiveService, Actions: []string{"crm:read"}, Audiences: []string{runnerRuntime, listedService, toolGateway, archiveService}},
 }
 
 func serviceSecret(name string) string { return "test-secret-for-" + name + "-long-enough-to-pass" }
@@ -54,6 +56,13 @@ func (h *harness) exchange(name, grantID string) (int, map[string]any) {
 	h.t.Helper()
 	return h.do("POST", "/v1/token", "", map[string]string{
 		"grant_type": "agent_grant", "client_id": name, "client_secret": serviceSecret(name), "grant_id": grantID,
+	})
+}
+
+func (h *harness) exchangeFor(name, grantID, audience string) (int, map[string]any) {
+	h.t.Helper()
+	return h.do("POST", "/v1/token", "", map[string]string{
+		"grant_type": "agent_grant", "client_id": name, "client_secret": serviceSecret(name), "grant_id": grantID, "audience": audience,
 	})
 }
 

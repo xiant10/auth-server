@@ -213,3 +213,53 @@ func TestRunnerTokensComeFromTheFiring(t *testing.T) {
 	}
 	h.wantStopped(runnerRuntime, run)
 }
+
+// A teammate that keeps its conversations in t10: its firing's grant also names
+// the archive, and the runner's runtime asks for a token for the archive alone.
+// The usual token still reaches only the tool gateway, and no other audience
+// can be asked for, so narrowing never skips the gateway for a module.
+func TestRunnerArchiveTokenIsForTheArchiveAlone(t *testing.T) {
+	h := newHarness(t, true)
+	h.tenant("ten_acme")
+	h.user("ada", map[string]string{"ten_acme": directory.RoleMember})
+	all := []string{runnerRuntime, listedService, toolGateway, archiveService}
+	status, body := h.createGrant(firingRuntime, map[string]any{
+		"subject_token": h.login("ada", "ten_acme"), "standing": true, "actions": []string{"crm:read"}, "audiences": all,
+	})
+	h.wantStatus(status, body, http.StatusCreated)
+	standing := body["id"].(string)
+	status, body = h.firing(standing, map[string]any{
+		"trigger": "event", "automation": "au_code", "actions": []string{"crm:read"}, "audiences": all,
+	})
+	h.wantStatus(status, body, http.StatusCreated)
+	firing := body["id"].(string)
+	run := h.grant(runnerRuntime, h.mint(firingRuntime, firing), []string{"crm:read"}, []string{listedService, toolGateway, archiveService})
+
+	status, body = h.exchangeFor(runnerRuntime, run, archiveService)
+	h.wantStatus(status, body, http.StatusOK)
+	token := body["access_token"].(string)
+	if got := audiences(t, token); len(got) != 1 || got[0] != archiveService {
+		t.Errorf("archive token audiences: %v", got)
+	}
+	if claims := unverifiedClaims(t, token); claims["trg"] != "event" || claims["automation"] != "au_code" || claims["sub"] == "" {
+		t.Errorf("archive token: %v", claims)
+	}
+	if got := audiences(t, h.mint(runnerRuntime, run)); len(got) != 1 || got[0] != toolGateway {
+		t.Errorf("usual token audiences: %v", got)
+	}
+	for _, audience := range []string{listedService, toolGateway, runnerRuntime, "t10"} {
+		if status, body := h.exchangeFor(runnerRuntime, run, audience); status != http.StatusBadRequest || body["error"] != "invalid_request" {
+			t.Errorf("narrowed to %s: %d %v", audience, status, body)
+		}
+	}
+	// A firing made with the archive off has no archive on its grant.
+	off := h.grant(runnerRuntime, h.mint(firingRuntime, firing), []string{"crm:read"}, []string{listedService, toolGateway})
+	if status, body := h.exchangeFor(runnerRuntime, off, archiveService); status != http.StatusBadRequest {
+		t.Errorf("archive token without the archive on the grant: %d %v", status, body)
+	}
+	// A runtime with no archive audience can't narrow at all.
+	gated := h.grant(gatedRuntime, h.login("ada", "ten_acme"), []string{"crm:read"}, []string{listedService, toolGateway})
+	if status, body := h.exchangeFor(gatedRuntime, gated, toolGateway); status != http.StatusBadRequest {
+		t.Errorf("gated runtime narrowed: %d %v", status, body)
+	}
+}

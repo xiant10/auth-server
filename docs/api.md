@@ -68,7 +68,7 @@ Every refusal by a user route is written to the audit log, in the tenant when th
 | `refresh_token` | `refresh_token`, `client_id`, `client_secret` when confidential. Optional `tenant`, to switch the session's tenant | New tokens; the refresh token rotates |
 | `device_refresh` | `client_id`, `session_id`, `challenge`, `signature`, optional `tenant` | A device session's access token. See [`mobile-api.md`](guides/mobile-api.md#staying-signed-in) |
 | `client_credentials` | `client_id`, `client_secret` | A service token |
-| `agent_grant` | `client_id`, `client_secret`, `grant_id` | A delegated token for an agent run |
+| `agent_grant` | `client_id`, `client_secret`, `grant_id`, optional `audience` | A delegated token for an agent run. `audience` may only be the runtime's `archive_audience`, on the grant, and then the token is for that audience alone; anything else answers `invalid_request` |
 | `urn:ietf:params:oauth:grant-type:token-exchange` | `client_id`, `client_secret`, `subject_token`, `audience` | The same delegation, narrowed to one module |
 | `password` | `username`, `password`, optional `tenant` | Dev mode only. Elsewhere it answers `unsupported_grant_type` |
 

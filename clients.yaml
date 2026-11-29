@@ -89,8 +89,10 @@ runtimes:
     # agent account's runs a teammate (work:write, work:send).
     actions: [agent:use, work:read, work:propose, work:act, work:apply, work:write, work:send, knowledge:read]
     # agent-ti, for automations on ti, such as an agent teammate's intake.
-    # t10-runner, so an external teammate's firing can be its parent.
-    audiences: [ai-gateway, agent-pi, agent-ti, t10-runner, t10-collab, t10-knowledge, ai-gateway-tools, ai-gateway-llm]
+    # t10-runner, so an external teammate's firing can be its parent, and
+    # t10-sessions, which that firing names when the teammate keeps its
+    # conversations in t10, so the runner's archive token can be minted.
+    audiences: [ai-gateway, agent-pi, agent-ti, t10-runner, t10-collab, t10-knowledge, ai-gateway-tools, ai-gateway-llm, t10-sessions]
   # External agent teammates: their runs happen on a runner outside t10, such
   # as a coding agent beside a repository. t10-automations holds this account
   # and mints each firing's tokens as it, so a runner never holds a secret of
@@ -100,8 +102,13 @@ runtimes:
   - name: t10-runner
     optional: true
     actions: [work:read, work:write, work:send]
-    audiences: [t10-runner, t10-collab, ai-gateway-tools]
+    audiences: [t10-runner, t10-collab, ai-gateway-tools, t10-sessions]
     tool_audience: ai-gateway-tools
+    # A teammate set to keep its conversations in t10 gets a second token per
+    # firing, for t10-sessions alone, which its runner ships the session with.
+    # Only firings made with t10-sessions on their grant can mint it. See the
+    # workspace's contracts/sessions/README.md, "External agents".
+    archive_audience: t10-sessions
 
 # Services that may exchange a run's token for one with another audience on
 # its grant: the tool gateway, which forwards each tool call to its module with

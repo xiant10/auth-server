@@ -21,6 +21,8 @@ authctl service-disable --name agent-pi  # stops it, and every grant it holds
 
 The name is what the service answers to in an audience. A service that creates grants also needs an entry under `runtimes` in `clients.yaml`, which limits what it may ask for. The server won't start if a listed runtime has no account.
 
+A service token also identifies its service to other t10 services, by its subject. A harness ships its sessions to `t10-sessions` with its own service token, which needs no entry here. `t10-sessions` has an account of its own, made by `auth-setup` when `T10_SESSIONS_SECRET` is set, to read `t10-agent-control`'s runtime directory.
+
 ## Tokens
 
 Both requests go to `POST /v1/token`, as JSON or a form.

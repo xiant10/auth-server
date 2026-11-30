@@ -1,14 +1,17 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.27.4-alpine AS build
+# The build stage runs on the builder's own platform and Go cross-compiles for the
+# target, so an arm64 image doesn't compile under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine AS build
 
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY third_party/t10-modkit ./third_party/t10-modkit
 RUN go mod download
 COPY . .
+ARG TARGETOS TARGETARCH
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/ ./cmd/...
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/ ./cmd/...
 
 FROM alpine:3.21
 

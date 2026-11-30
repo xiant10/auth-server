@@ -96,8 +96,9 @@ func LoadClients(path string) ([]Client, error) {
 	return doc.Clients, nil
 }
 
-// AllowsRedirect matches exactly, except that a native client's 127.0.0.1
-// entry accepts any port, because it listens on an ephemeral one (RFC 8252).
+// AllowsRedirect matches exactly, except that a native client's loopback
+// entry, on 127.0.0.1, [::1] or localhost, accepts any port on the same host,
+// because the client listens on an ephemeral one (RFC 8252).
 func (c Client) AllowsRedirect(uri string) bool {
 	got, err := url.Parse(uri)
 	if err != nil || got.Fragment != "" || got.User != nil {
@@ -108,15 +109,18 @@ func (c Client) AllowsRedirect(uri string) bool {
 			return true
 		}
 		want, err := url.Parse(allowed)
-		if err != nil || c.Type != ClientPublic || want.Hostname() != "127.0.0.1" {
+		if err != nil || c.Type != ClientPublic || !loopback[want.Hostname()] {
 			continue
 		}
-		if got.Scheme == want.Scheme && got.Hostname() == "127.0.0.1" && got.Path == want.Path && got.RawQuery == want.RawQuery {
+		if got.Scheme == want.Scheme && got.Hostname() == want.Hostname() && got.Path == want.Path && got.RawQuery == want.RawQuery {
 			return true
 		}
 	}
 	return false
 }
+
+// loopback are the hosts a native client's redirect may name with any port.
+var loopback = map[string]bool{"127.0.0.1": true, "::1": true, "localhost": true}
 
 func (c Client) checkSecret(secret string) bool {
 	if c.Type != ClientConfidential {

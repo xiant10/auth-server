@@ -43,6 +43,19 @@ clients:
     # Shorter than the workbench's, because this is an operator tool.
     idle_ttl: 1h
     absolute_ttl: 12h
+  - id: t10-ops-mcp
+    name: t10-ops for coding agents
+    type: public
+    # A coding agent such as Claude Code signs a platform admin in to the
+    # t10-ops add-on's MCP; t10-ops itself checks the platform role.
+    tenant: none
+    # MCP clients listen on an ephemeral loopback port, on either name.
+    redirect_uris:
+      - http://127.0.0.1/callback
+      - http://localhost/callback
+    # Like the console's: an operator tool.
+    idle_ttl: 1h
+    absolute_ttl: 12h
 
 # What each stable runtime may ask for on a user's behalf. Secrets are in the
 # database: every entry needs `authctl service-add`, or the server won't start.

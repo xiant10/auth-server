@@ -110,6 +110,7 @@ func (s *Server) routes() []route {
 		{"GET", "/healthz", accessPublic, s.handleHealth},
 		{"GET", "/readyz", accessPublic, s.handleReady},
 		{"GET", "/.well-known/jwks.json", accessPublic, s.handleJWKS},
+		{"GET", "/.well-known/oauth-authorization-server", accessPublic, s.handleAuthorizationServer},
 		{"POST", "/v1/token", accessPublic, s.handleToken},
 		{"POST", "/v1/revoke", accessPublic, s.handleRevoke},
 

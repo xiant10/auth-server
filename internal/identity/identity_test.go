@@ -211,6 +211,7 @@ func TestCheckPassword(t *testing.T) {
 
 func TestAllowsRedirect(t *testing.T) {
 	native := Client{Type: ClientPublic, RedirectURIs: []string{"http://127.0.0.1/callback"}}
+	mcp := Client{Type: ClientPublic, RedirectURIs: []string{"http://127.0.0.1/callback", "http://localhost/callback"}}
 	web := Client{Type: ClientConfidential, RedirectURIs: []string{"https://app.example/cb", "http://127.0.0.1/cb"}}
 	tests := []struct {
 		client Client
@@ -220,7 +221,11 @@ func TestAllowsRedirect(t *testing.T) {
 		{native, "http://127.0.0.1/callback", true},
 		{native, "http://127.0.0.1:53124/callback", true},
 		{native, "http://127.0.0.1:53124/other", false},
-		{native, "http://localhost:53124/callback", false},
+		{native, "http://localhost:53124/callback", false}, // Only the host it lists.
+		{mcp, "http://localhost:53124/callback", true},
+		{mcp, "http://127.0.0.1:61001/callback", true},
+		{mcp, "http://localhost.evil.example:53124/callback", false},
+		{mcp, "http://192.168.1.4:53124/callback", false},
 		{native, "https://127.0.0.1:53124/callback", false},
 		{native, "http://127.0.0.1:53124/callback?x=1", false},
 		{native, "http://127.0.0.1@evil.example/callback", false},

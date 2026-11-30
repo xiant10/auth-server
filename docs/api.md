@@ -56,6 +56,7 @@ Every refusal by a user route is written to the audit log, in the tenant when th
 | Method and path | Access | Does |
 | --- | --- | --- |
 | `GET /.well-known/jwks.json` | Public | The signing keys. Cache them; known keys keep working through an outage |
+| `GET /.well-known/oauth-authorization-server` | Public | RFC 8414 metadata: the issuer, the authorize, token and revoke routes, the JWKS, the code flow with S256 PKCE and refresh tokens. Clients are registered in `clients.yaml`, never dynamically |
 | `POST /v1/token` | Public | Every token grant, by `grant_type` (below) |
 | `POST /v1/revoke` | Public | End a client's session from its refresh token. Answers `200` for a token it doesn't know, as RFC 7009 does |
 | `POST /v1/logout` | User | End the caller's own session |
@@ -115,7 +116,7 @@ Don't authorize from `sub` yourself: a delegated token's rights are also bounded
 
 ## Browser sign-in
 
-These serve HTML. Web apps send people to `/v1/authorize` and redeem the code at `/v1/token`.
+These serve HTML. Web apps send people to `/v1/authorize` and redeem the code at `/v1/token`. A public native client's loopback redirect, on `127.0.0.1`, `[::1]` or `localhost`, matches any port on the host it lists (RFC 8252). `t10-ops-mcp` is that kind of client, for coding agents signing a platform admin in to the t10-ops add-on's MCP.
 
 | Method and path | Access | Does |
 | --- | --- | --- |

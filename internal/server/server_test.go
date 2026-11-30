@@ -47,15 +47,16 @@ func TestPublicRoutesAreTheExpectedOnes(t *testing.T) {
 		"GET /healthz":               true,
 		"GET /readyz":                true,
 		"GET /.well-known/jwks.json": true,
-		"POST /v1/token":             true,
-		"POST /v1/revoke":            true,
-		"POST /v1/challenges":        true,
-		"POST /v1/login":             true,
-		"POST /v1/login/mfa":         true,
-		"POST /v1/login/register":    true,
-		"POST /v1/login/recover":     true,
-		"POST /v1/login/pair":        true,
-		"POST /v1/login/pair/poll":   true,
+		"GET /.well-known/oauth-authorization-server": true,
+		"POST /v1/token":           true,
+		"POST /v1/revoke":          true,
+		"POST /v1/challenges":      true,
+		"POST /v1/login":           true,
+		"POST /v1/login/mfa":       true,
+		"POST /v1/login/register":  true,
+		"POST /v1/login/recover":   true,
+		"POST /v1/login/pair":      true,
+		"POST /v1/login/pair/poll": true,
 
 		"POST /v1/wechat/signin": true,
 
@@ -566,6 +567,17 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	h := newHarness(t, true)
 	if err := db.Migrate(context.Background(), h.pool); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAuthorizationServerMetadata(t *testing.T) {
+	h := newHarness(t, true)
+	status, body := h.do("GET", "/.well-known/oauth-authorization-server", "", nil)
+	h.wantStatus(status, body, http.StatusOK)
+	issuer, _ := body["issuer"].(string)
+	if issuer == "" || body["authorization_endpoint"] != issuer+"/v1/authorize" || body["token_endpoint"] != issuer+"/v1/token" ||
+		body["jwks_uri"] != issuer+"/.well-known/jwks.json" || fmt.Sprint(body["code_challenge_methods_supported"]) != "[S256]" {
+		t.Errorf("metadata = %v", body)
 	}
 }
 

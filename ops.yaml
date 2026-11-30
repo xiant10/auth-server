@@ -1,0 +1,17 @@
+# Where to look when auth-server misbehaves: read by the t10-ops add-on
+# (the workspace's contracts/ops/). Names settings, never their values.
+workloads:
+  - name: auth-server
+    summary: Signs people and services in, issues every token, and answers who may do what.
+    port: 18000
+    listen: AUTH_LISTEN_ADDR
+    health: {live: /healthz, ready: /readyz}
+    logs: {format: text, ids: [request_id, trace_id, user_id, tenant_id]}
+    depends_on: [postgres]
+    profiles: [light, standard, full]
+    settings: [AUTH_PUBLIC_URL, AUTH_DEV_MODE, AUTH_TRUST_PROXY, AUTH_CONSOLE_URL, AUTH_WORKBENCH_URL, AUTH_CLIENTS_FILE,
+      AUTH_SIGNING_KEY_CURRENT, AUTH_TOTP_KEY, AUTH_TOOL_GATEWAY, DATABASE_URL, LIVEKIT_URL, LIVEKIT_API_KEY]
+    playbooks: [sign-in-failed]
+    notes:
+      - Every other service fetches its JWKS and asks GET /v1/me/access, so when it's down, sign-in and every admin check fail everywhere.
+      - "Its tokens last 5 minutes: a clock that drifts on a host makes tokens look expired or not yet valid."

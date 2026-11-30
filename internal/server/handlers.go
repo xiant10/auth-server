@@ -5,6 +5,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"auth-server/internal/agents"
@@ -29,6 +30,25 @@ func (s *Server) handleJWKS(w http.ResponseWriter, _ *http.Request, _ identity.P
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "public, max-age=300")
 	_ = json.NewEncoder(w).Encode(s.Issuer.JWKS())
+}
+
+// handleAuthorizationServer is RFC 8414's metadata, so a client such as an MCP
+// client finds the code flow from the issuer alone. Clients are registered in
+// clients.yaml, never dynamically.
+func (s *Server) handleAuthorizationServer(w http.ResponseWriter, _ *http.Request, _ identity.Principal) {
+	base := strings.TrimRight(s.PublicURL, "/")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"issuer":                                base,
+		"authorization_endpoint":                base + "/v1/authorize",
+		"token_endpoint":                        base + "/v1/token",
+		"revocation_endpoint":                   base + "/v1/revoke",
+		"jwks_uri":                              base + "/.well-known/jwks.json",
+		"response_types_supported":              []string{"code"},
+		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
+		"code_challenge_methods_supported":      []string{"S256"},
+		"token_endpoint_auth_methods_supported": []string{"none", "client_secret_post"},
+	})
 }
 
 type tokenRequest struct {

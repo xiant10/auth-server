@@ -92,6 +92,9 @@ type Membership interface {
 	CheckActive(ctx context.Context, userID, tenantID string) error
 	// AgentAccountIn reports an active agent account of the tenant.
 	AgentAccountIn(ctx context.Context, tenantID, userID string) (bool, error)
+	// CheckPlatformAdmin returns nil only for an active user who holds the
+	// platform role, which a platform grant needs at every mint.
+	CheckPlatformAdmin(ctx context.Context, userID string) error
 }
 
 // Signer signs the participant assertion and delegated tokens.
@@ -106,6 +109,8 @@ type Delegation struct {
 	UserID, TenantID, RuntimeID, GrantID, Scope string
 	Audiences                                   []string
 	Trigger, Automation                         string
+	// Platform marks a platform grant's token with plat.
+	Platform bool
 }
 
 // LiveKit holds the only copy of the LiveKit API secret. The zero value means

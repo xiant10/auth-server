@@ -31,6 +31,9 @@ const (
 	runnerRuntime = "t10-runner"
 	// archiveService is the session archive, whose token a runner asks for.
 	archiveService = "t10-sessions"
+	// sreRuntime makes platform grants, for platform admins' own runs.
+	sreRuntime = "agent-sre"
+	opsService = "t10-ops"
 )
 
 var testRuntimes = []agents.Runtime{
@@ -38,6 +41,7 @@ var testRuntimes = []agents.Runtime{
 	{Name: piRuntime, Actions: []string{"agent:use", "crm:read", "crm:act", "crm:apply", "deals:apply"}, Audiences: []string{piRuntime, listedService}},
 	{Name: gatedRuntime, ToolAudience: toolGateway, ModelAudience: modelGateway, Actions: []string{"agent:use", "crm:read"}, Audiences: []string{gatedRuntime, listedService, toolGateway, modelGateway}},
 	{Name: firingRuntime, Optional: true, Actions: []string{"agent:use", "crm:read", "crm:apply"}, Audiences: []string{piRuntime, runnerRuntime, listedService, toolGateway, archiveService}},
+	{Name: sreRuntime, Optional: true, Platform: true, Actions: agents.PlatformActions, Audiences: agents.PlatformAudiences},
 	{Name: runnerRuntime, Optional: true, ToolAudience: toolGateway, ArchiveAudience: archiveService, Actions: []string{"crm:read"}, Audiences: []string{runnerRuntime, listedService, toolGateway, archiveService}},
 }
 
@@ -676,13 +680,18 @@ func TestRuntimeListRefusesWideEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{
-		"wildcard":   "runtimes:\n  - {name: pi, actions: ['crm:*'], audiences: [crm]}\n",
-		"star":       "runtimes:\n  - {name: pi, actions: ['*'], audiences: [crm]}\n",
-		"t10":        "runtimes:\n  - {name: pi, actions: [crm:read], audiences: [t10]}\n",
-		"empty":      "runtimes:\n  - {name: pi, actions: [], audiences: [crm]}\n",
-		"repeated":   "runtimes:\n  - {name: pi, actions: [a:b], audiences: [crm]}\n  - {name: pi, actions: [a:b], audiences: [crm]}\n",
-		"two voices": "runtimes:\n  - {name: pa, voice: true, actions: [a:b], audiences: [crm]}\n  - {name: pi, voice: true, actions: [a:b], audiences: [crm]}\n",
-		"bad name":   "runtimes:\n  - {name: 'Pi X', actions: [a:b], audiences: [crm]}\n",
+		"wildcard":                     "runtimes:\n  - {name: pi, actions: ['crm:*'], audiences: [crm]}\n",
+		"star":                         "runtimes:\n  - {name: pi, actions: ['*'], audiences: [crm]}\n",
+		"t10":                          "runtimes:\n  - {name: pi, actions: [crm:read], audiences: [t10]}\n",
+		"empty":                        "runtimes:\n  - {name: pi, actions: [], audiences: [crm]}\n",
+		"repeated":                     "runtimes:\n  - {name: pi, actions: [a:b], audiences: [crm]}\n  - {name: pi, actions: [a:b], audiences: [crm]}\n",
+		"two voices":                   "runtimes:\n  - {name: pa, voice: true, actions: [a:b], audiences: [crm]}\n  - {name: pi, voice: true, actions: [a:b], audiences: [crm]}\n",
+		"bad name":                     "runtimes:\n  - {name: 'Pi X', actions: [a:b], audiences: [crm]}\n",
+		"platform naming a module":     "runtimes:\n  - {name: sre, platform: true, actions: [ops:read], audiences: [t10-ops, crm]}\n",
+		"platform with other action":   "runtimes:\n  - {name: sre, platform: true, actions: [ops:read, crm:read], audiences: [t10-ops]}\n",
+		"platform with a tool gateway": "runtimes:\n  - {name: sre, platform: true, tool_audience: t10-ops, actions: [ops:read], audiences: [t10-ops]}\n",
+		"tenant runtime reading ops":   "runtimes:\n  - {name: pi, actions: [ops:read], audiences: [crm]}\n",
+		"tenant runtime naming ops":    "runtimes:\n  - {name: pi, actions: [crm:read], audiences: [t10-ops]}\n",
 	} {
 		if write(body) == nil {
 			t.Errorf("%s was accepted", name)

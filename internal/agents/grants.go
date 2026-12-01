@@ -41,6 +41,12 @@ const (
 	AgentStandingTTL = 100 * 365 * 24 * time.Hour
 	// StandingRuntime is the only runtime that may hold a standing grant.
 	StandingRuntime = "t10-automations"
+	// PlatformTenant is the tenant a platform grant and its tokens carry. No
+	// tenant may take this ID.
+	PlatformTenant = "platform"
+	// PlatformGrantLife caps a platform grant from its creation or its latest
+	// extension: each needed a second factor from the last 15 minutes.
+	PlatformGrantLife = time.Hour
 )
 
 // Triggers say why a run is running. A person started user and voice runs; the
@@ -92,7 +98,10 @@ type Grant struct {
 	Standing   bool   `json:"standing,omitempty"`
 	// GivenBy is the tenant admin who gave an agent account's standing grant,
 	// the tenant's consent. Empty for a person's own.
-	GivenBy   string     `json:"given_by,omitempty"`
+	GivenBy string `json:"given_by,omitempty"`
+	// Platform marks a grant for platform work, given by a platform admin with
+	// no tenant. Its TenantID is PlatformTenant.
+	Platform  bool       `json:"platform,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	ExpiresAt time.Time  `json:"expires_at"`
 	RevokedAt *time.Time `json:"-"`
@@ -152,6 +161,9 @@ func (s *Service) CreateRoot(ctx context.Context, caller Caller, userID, tenantI
 	if tenantID == "" {
 		return nil, ErrNoTenant
 	}
+	if s.IsPlatformRuntime(caller.Name) {
+		return nil, fmt.Errorf("%w: a platform runtime's grants come from a platform admin's token with no tenant", ErrGrantRequest)
+	}
 	if err := s.checkRuntime(caller, r); err != nil {
 		return nil, err
 	}
@@ -181,6 +193,55 @@ func (s *Service) CreateRoot(ctx context.Context, caller Caller, userID, tenantI
 		return nil, err
 	}
 	return g, nil
+}
+
+// CreatePlatformRoot starts a platform grant for a platform admin whose live,
+// tenantless token the handler verified, with a second factor from the last 15
+// minutes. Only a platform runtime may ask, and the grant lasts an hour.
+func (s *Service) CreatePlatformRoot(ctx context.Context, caller Caller, userID string, r GrantRequest) (*Grant, error) {
+	if !s.IsPlatformRuntime(caller.Name) {
+		return nil, ErrNoTenant
+	}
+	if err := s.checkRuntime(caller, r); err != nil {
+		return nil, err
+	}
+	if r.Standing || r.Trigger != "" || r.Automation != "" {
+		return nil, fmt.Errorf("%w: a platform grant is one person's run", ErrGrantRequest)
+	}
+	constraints, err := r.constraints()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.membership.CheckPlatformAdmin(ctx, userID); err != nil {
+		return nil, err
+	}
+	g := &Grant{
+		ID: ids.New("grt"), RuntimeID: caller.ID, UserID: userID, TenantID: PlatformTenant, Platform: true,
+		Actions: r.Actions, Audiences: r.Audiences, Constraints: constraints, Depth: 1, Trigger: TriggerUser,
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return insertGrant(ctx, tx, g, min(r.ttl(), PlatformGrantLife)) })
+	if err != nil {
+		return nil, err
+	}
+	return g, nil
+}
+
+// checkMember is what every mint rechecks of a grant's person: an active
+// membership of its tenant, or for a platform grant, the platform role.
+func (s *Service) checkMember(ctx context.Context, userID, tenantID string) error {
+	if tenantID == PlatformTenant {
+		return s.membership.CheckPlatformAdmin(ctx, userID)
+	}
+	return s.membership.CheckActive(ctx, userID, tenantID)
+}
+
+// grantScope is where a grant's audit rows go: its tenant's log, or the
+// platform's for a platform grant.
+func grantScope(tenantID string) string {
+	if tenantID == PlatformTenant {
+		return audit.ScopePlatform
+	}
+	return audit.ScopeTenant(tenantID)
 }
 
 // CreateAgentStanding records a tenant's consent to runs as one of its agent
@@ -252,7 +313,7 @@ func (s *Service) CreateChild(ctx context.Context, caller Caller, parentID strin
 		return nil, err
 	}
 	g := &Grant{
-		ID: ids.New("grt"), ParentID: parent.ID, RuntimeID: caller.ID, UserID: parent.UserID, TenantID: parent.TenantID,
+		ID: ids.New("grt"), ParentID: parent.ID, RuntimeID: caller.ID, UserID: parent.UserID, TenantID: parent.TenantID, Platform: parent.Platform,
 		Actions: r.Actions, Audiences: r.Audiences, Constraints: constraints, Depth: parent.Depth + 1,
 		Trigger: trigger, Automation: automation,
 	}
@@ -315,7 +376,7 @@ func insertGrant(ctx context.Context, tx pgx.Tx, g *Grant, ttl time.Duration) er
 		return fmt.Errorf("insert grant: %w", err)
 	}
 	return audit.Write(ctx, tx, audit.Entry{
-		Actor: "service:" + g.RuntimeID, Scope: audit.ScopeTenant(g.TenantID), Action: "grant.create", Target: g.ID,
+		Actor: "service:" + g.RuntimeID, Scope: grantScope(g.TenantID), Action: "grant.create", Target: g.ID,
 		Outcome: audit.Success, Detail: map[string]any{
 			"user": g.UserID, "parent": g.ParentID, "actions": g.Actions, "audiences": g.Audiences,
 			"trigger": g.Trigger, "automation": g.Automation, "standing": g.Standing, "given_by": g.GivenBy,
@@ -348,6 +409,7 @@ func (s *Service) chain(ctx context.Context, id string) ([]Grant, error) {
 		var g Grant
 		err := row.Scan(&g.ID, &g.ParentID, &g.RuntimeID, &g.UserID, &g.TenantID, &g.Actions, &g.Audiences,
 			&g.Constraints, &g.Depth, &g.Trigger, &g.Automation, &g.Standing, &g.CreatedAt, &g.ExpiresAt, &g.RevokedAt)
+		g.Platform = g.TenantID == PlatformTenant
 		return g, err
 	})
 }
@@ -377,7 +439,7 @@ func (s *Service) liveChain(ctx context.Context, caller Caller, id string) ([]Gr
 		}
 		expired = expired || !g.ExpiresAt.After(now)
 	}
-	if err := s.membership.CheckActive(ctx, leaf.UserID, leaf.TenantID); err != nil {
+	if err := s.checkMember(ctx, leaf.UserID, leaf.TenantID); err != nil {
 		s.denyGrant(ctx, caller, leaf, "membership")
 		return nil, ErrGrantInvalid
 	}
@@ -442,7 +504,7 @@ func (s *Service) tokenAudiences(g Grant) []string {
 func (s *Service) delegation(g Grant, audiences []string) Delegation {
 	return Delegation{
 		UserID: g.UserID, TenantID: g.TenantID, RuntimeID: g.RuntimeID, GrantID: g.ID, Scope: scopeOf(g.Actions),
-		Audiences: audiences, Trigger: g.Trigger, Automation: g.Automation,
+		Audiences: audiences, Trigger: g.Trigger, Automation: g.Automation, Platform: g.Platform,
 	}
 }
 
@@ -507,10 +569,15 @@ func (s *Service) Extend(ctx context.Context, caller Caller, grantID, userID, te
 	if slices.ContainsFunc(chain, func(a Grant) bool { return a.RevokedAt != nil }) {
 		return nil, ErrGrantInvalid
 	}
-	if err := s.membership.CheckActive(ctx, userID, tenantID); err != nil {
+	if err := s.checkMember(ctx, userID, tenantID); err != nil {
 		return nil, ErrGrantInvalid
 	}
 	limit, extension := g.CreatedAt.Add(MaxGrantLife), DefaultGrantTTL
+	// A platform grant gets another hour from now, since the handler saw a
+	// fresh second factor, and never more.
+	if g.Platform && len(chain) == 1 {
+		limit, extension = time.Now().Add(PlatformGrantLife), PlatformGrantLife
+	}
 	if len(chain) > 1 {
 		limit = chain[len(chain)-2].ExpiresAt
 	}
@@ -528,7 +595,7 @@ func (s *Service) Extend(ctx context.Context, caller Caller, grantID, userID, te
 			return fmt.Errorf("extend grant: %w", err)
 		}
 		return audit.Write(ctx, tx, audit.Entry{
-			Actor: audit.ActorUser(userID), Scope: audit.ScopeTenant(tenantID), Action: "grant.extend",
+			Actor: audit.ActorUser(userID), Scope: grantScope(tenantID), Action: "grant.extend",
 			Target: g.ID, Outcome: audit.Success,
 		})
 	})
@@ -562,7 +629,7 @@ func (s *Service) revoke(ctx context.Context, actor, grantID, tenantID string) e
 			return fmt.Errorf("revoke grant: %w", err)
 		}
 		return audit.Write(ctx, tx, audit.Entry{
-			Actor: actor, Scope: audit.ScopeTenant(tenantID), Action: "grant.revoke", Target: grantID, Outcome: audit.Success,
+			Actor: actor, Scope: grantScope(tenantID), Action: "grant.revoke", Target: grantID, Outcome: audit.Success,
 		})
 	})
 }
@@ -744,7 +811,7 @@ func RevokeMemberGrants(ctx context.Context, tx pgx.Tx, userID, tenantID string)
 
 func (s *Service) denyGrant(ctx context.Context, caller Caller, g Grant, reason string) {
 	err := audit.Write(context.WithoutCancel(ctx), s.pool, audit.Entry{
-		Actor: "service:" + caller.ID, Scope: audit.ScopeTenant(g.TenantID), Action: "grant.exchange", Target: g.ID,
+		Actor: "service:" + caller.ID, Scope: grantScope(g.TenantID), Action: "grant.exchange", Target: g.ID,
 		Outcome: audit.Denied, Detail: map[string]any{"reason": reason},
 	})
 	if err != nil {

@@ -163,7 +163,7 @@ func newHarness(t *testing.T, devMode bool, languages ...string) *harness {
 		WorkbenchURL: testWorkbenchURL,
 	})
 	ts.Config.Handler = srv.Handler()
-	for _, name := range []string{voiceRuntime, piRuntime, firingRuntime, gatedRuntime, runnerRuntime, toolGateway, listedService, otherService} {
+	for _, name := range []string{voiceRuntime, piRuntime, firingRuntime, gatedRuntime, runnerRuntime, sreRuntime, toolGateway, listedService, otherService} {
 		if _, err := ids.AddServiceAccount(ctx, "test", name, serviceSecret(name)); err != nil {
 			t.Fatal(err)
 		}

@@ -33,6 +33,10 @@ const (
 	renewBefore    = 30 * time.Second
 )
 
+// PlatformTenant is the tenant ID a platform grant's tokens carry. auth-server
+// refuses it for a real tenant; check Identity.Platform, never this string.
+const PlatformTenant = "platform"
+
 // ErrInvalidToken means the caller should answer 401.
 var ErrInvalidToken = errors.New("invalid token")
 
@@ -64,6 +68,9 @@ type Link struct {
 	Audiences   []string        `json:"audiences"`
 	Constraints json.RawMessage `json:"constraints"`
 	ExpiresAt   time.Time       `json:"expires_at"`
+	// Platform is set on a platform grant: one a platform admin gave a platform
+	// runtime, with no tenant. Only the root of a chain can be one.
+	Platform bool `json:"platform,omitempty"`
 }
 
 // Agent is set when an agent is acting for the user.
@@ -90,6 +97,10 @@ type Identity struct {
 	Scopes    []string
 	// Agent is nil for a person calling directly.
 	Agent *Agent
+	// Platform is true only for a delegated token from a platform grant: the
+	// token says plat and its chain's root grant is a platform grant. Its
+	// TenantID is then the reserved "platform", which names no tenant.
+	Platform bool
 }
 
 // Allows reports whether the token may attempt action. A person's rights are
@@ -128,6 +139,7 @@ type claims struct {
 	Grant      string `json:"grant"`
 	Trigger    string `json:"trg"`
 	Automation string `json:"automation"`
+	Platform   bool   `json:"plat"`
 }
 
 type cachedChain struct {
@@ -201,6 +213,9 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Identity, error) {
 		identity.Agent = &Agent{
 			Runtime: parsed.Actor.Subject, GrantID: parsed.Grant, Trigger: parsed.Trigger, Automation: parsed.Automation, Chain: chain,
 		}
+		// Both the signed claim and the live chain must say platform, so a
+		// tenant grant can't pass for one, nor a platform grant lose the mark.
+		identity.Platform = parsed.Platform && chain[0].Platform && parsed.TenantID == PlatformTenant
 	case !slices.Contains(parsed.Audience, audienceT10):
 		return nil, fmt.Errorf("%w: audience not accepted", ErrInvalidToken)
 	case parsed.Session != "":

@@ -137,6 +137,25 @@ func checkActive(ctx context.Context, q db.Querier, userID, tenantID string) err
 	return nil
 }
 
+// CheckPlatformAdmin returns nil only for an active user holding the platform
+// role, and ErrTenantDenied otherwise: a platform grant's mint check.
+func (s *Service) CheckPlatformAdmin(ctx context.Context, userID string) error {
+	var ok bool
+	err := s.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM auth.platform_admins p JOIN auth.users u ON u.id = p.user_id
+		                WHERE p.user_id = $1 AND u.status = 'active')`, userID).Scan(&ok)
+	if err != nil {
+		return fmt.Errorf("check platform admin: %w", err)
+	}
+	if !ok {
+		return ErrTenantDenied
+	}
+	return nil
+}
+
+// ReservedTenantID names no tenant: platform grants carry it in tid.
+const ReservedTenantID = "platform"
+
 // IsPlatformAdmin reports whether the user holds the platform role.
 func (s *Service) IsPlatformAdmin(ctx context.Context, userID string) (bool, error) {
 	return isPlatformAdmin(ctx, s.pool, userID)
@@ -201,6 +220,9 @@ func (s *Service) CreateTenant(ctx context.Context, tx pgx.Tx, actor, id, name s
 	}
 	if id == "" {
 		id = ids.New("ten")
+	}
+	if id == ReservedTenantID {
+		return Tenant{}, fmt.Errorf("%w: tenant ID %q is reserved", ErrInvalid, id)
 	}
 	t := Tenant{ID: id, Name: name}
 	err := tx.QueryRow(ctx,

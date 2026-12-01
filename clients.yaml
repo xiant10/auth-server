@@ -91,6 +91,19 @@ runtimes:
     audiences: [agent-ti, t10-collab, t10-knowledge, ai-gateway-tools, ai-gateway-llm]
     tool_audience: ai-gateway-tools
     model_audience: ai-gateway-llm
+  # The SRE agent, in the optional t10-ops add-on: an agent-ti workload of its
+  # own that platform admins talk to from the console. Its grants are platform
+  # grants, made from a platform admin's own tenantless token with a second
+  # factor from the last 15 minutes, lasting an hour, and they reach only
+  # t10-ops and the model gateway. ops:content lets it read model-call bodies
+  # with a reason; drop it here to stop that. Its account exists only where
+  # setup has AGENT_SRE_SECRET.
+  - name: agent-sre
+    optional: true
+    platform: true
+    actions: [ops:read, ops:content]
+    audiences: [t10-ops, ai-gateway-llm]
+    model_audience: ai-gateway-llm
   # Fires automations: it holds a person's standing grant, and makes one child
   # per firing for the harness it calls, through ai-gateway-agent, which has to
   # accept the firing's token. Its account exists only where setup has

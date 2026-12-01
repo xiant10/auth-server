@@ -133,6 +133,18 @@ func (s *Server) handleCreateGrant(w http.ResponseWriter, r *http.Request, p ide
 			writeSubjectError(w, r, authErr)
 			return
 		}
+		if user.TenantID == "" && s.Agents.IsPlatformRuntime(p.Service.Name) {
+			if !s.platformVerified(w, r, user) {
+				return
+			}
+			grant, err = s.Agents.CreatePlatformRoot(r.Context(), caller(p), user.UserID, asked)
+			if err != nil {
+				writeGrantError(w, r, err)
+				return
+			}
+			writeJSON(w, http.StatusCreated, grant)
+			return
+		}
 		if req.Principal != "" && req.Principal != user.UserID {
 			// Checked live, as every admin route is: a token says who, not what they may do now.
 			admin, adminErr := s.Directory.IsTenantAdmin(r.Context(), user.UserID, user.TenantID)
@@ -154,6 +166,30 @@ func (s *Server) handleCreateGrant(w http.ResponseWriter, r *http.Request, p ide
 		return
 	}
 	writeJSON(w, http.StatusCreated, grant)
+}
+
+// platformVerified answers 403 unless the subject is a platform admin with a
+// second factor from the last 15 minutes, as a platform grant needs.
+func (s *Server) platformVerified(w http.ResponseWriter, r *http.Request, user identity.Principal) bool {
+	admin, err := s.Directory.IsPlatformAdmin(r.Context(), user.UserID)
+	if err != nil {
+		writeInternal(w, r, err)
+		return false
+	}
+	if !admin {
+		writeError(w, http.StatusForbidden, "forbidden", "a platform grant needs a platform admin")
+		return false
+	}
+	verified, err := s.isPlatformAdmin(r, user)
+	if err != nil {
+		writeInternal(w, r, err)
+		return false
+	}
+	if !verified {
+		writeError(w, http.StatusForbidden, "mfa_needed", "prove a second factor, then try again")
+		return false
+	}
+	return true
 }
 
 func writeSubjectError(w http.ResponseWriter, r *http.Request, err error) {
@@ -188,7 +224,16 @@ func (s *Server) handleExtendGrant(w http.ResponseWriter, r *http.Request, p ide
 		writeSubjectError(w, r, err)
 		return
 	}
-	grant, err := s.Agents.Extend(r.Context(), caller(p), r.PathValue("id"), user.UserID, user.TenantID)
+	tenantID := user.TenantID
+	// A tenantless token can only extend a platform grant, and only with the
+	// same fresh second factor creating one needed.
+	if tenantID == "" && s.Agents.IsPlatformRuntime(p.Service.Name) {
+		if !s.platformVerified(w, r, user) {
+			return
+		}
+		tenantID = agents.PlatformTenant
+	}
+	grant, err := s.Agents.Extend(r.Context(), caller(p), r.PathValue("id"), user.UserID, tenantID)
 	if err != nil {
 		writeGrantError(w, r, err)
 		return

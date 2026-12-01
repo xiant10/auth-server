@@ -46,7 +46,23 @@ type Runtime struct {
 	// agent_grant mint may ask for it by name, and gets a token for it alone,
 	// so the archive token is never the one that reaches the tool gateway.
 	ArchiveAudience string `yaml:"archive_audience" json:"archive_audience,omitempty"`
+	// Platform marks a runtime whose grants come from a platform admin's own
+	// token, with no tenant, for platform work such as the SRE agent's. It may
+	// ask only for PlatformActions and PlatformAudiences, and no other runtime
+	// may ask for those.
+	Platform bool `yaml:"platform" json:"platform,omitempty"`
 }
+
+// PlatformActions and PlatformAudiences are all a platform grant may name:
+// reading t10-ops, and the model calls an agent makes while it does.
+var (
+	PlatformActions   = []string{"ops:read", "ops:content"}
+	PlatformAudiences = []string{"t10-ops", "ai-gateway-llm"}
+)
+
+// opsOnly are what only a platform runtime may name: t10-ops answers platform
+// admins, so a tenant's run must never reach it.
+func opsOnly(action string) bool { return strings.HasPrefix(action, "ops:") }
 
 // LoadExchangers reads which services may exchange a delegated token for one
 // with another audience: the tool gateway, and nothing else.
@@ -113,6 +129,16 @@ func validateRuntimes(runtimes []Runtime) error {
 		if r.ToolAudience != "" && !slices.Contains(r.Audiences, r.ToolAudience) {
 			return fmt.Errorf("runtime %s: tool_audience %q must also be one of its audiences", r.Name, r.ToolAudience)
 		}
+		if r.Platform {
+			if !subset(r.Actions, PlatformActions) || !subset(r.Audiences, PlatformAudiences) {
+				return fmt.Errorf("runtime %s: a platform runtime may list only %v and %v", r.Name, PlatformActions, PlatformAudiences)
+			}
+			if r.Voice || r.ToolAudience != "" || r.ArchiveAudience != "" {
+				return fmt.Errorf("runtime %s: a platform runtime serves no voice, tool gateway or archive", r.Name)
+			}
+		} else if slices.ContainsFunc(r.Actions, opsOnly) || slices.Contains(r.Audiences, "t10-ops") {
+			return fmt.Errorf("runtime %s: only a platform runtime may list ops: actions or t10-ops", r.Name)
+		}
 		if r.ModelAudience != "" && !slices.Contains(r.Audiences, r.ModelAudience) {
 			return fmt.Errorf("runtime %s: model_audience %q must also be one of its audiences", r.Name, r.ModelAudience)
 		}
@@ -138,6 +164,12 @@ func (s *Service) runtime(name string) (Runtime, bool) {
 		return Runtime{}, false
 	}
 	return s.runtimes[i], true
+}
+
+// IsPlatformRuntime reports whether a runtime makes platform grants.
+func (s *Service) IsPlatformRuntime(name string) bool {
+	r, ok := s.runtime(name)
+	return ok && r.Platform
 }
 
 func (s *Service) voiceRuntime() (Runtime, bool) {

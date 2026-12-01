@@ -306,6 +306,15 @@ Effective access is the user's current permissions, intersected with the grant c
 
 A grant ID is safe to persist, unlike a token. `agent-pi` can store it, so a run resumed after a restart can exchange it for a fresh token instead of asking the user to reconnect.
 
+#### Platform grants
+
+Platform admins hold no tenant membership, so a grant can't bind them to one. The SRE agent in the optional `t10-ops` add-on still has to act for a person, so that every read it makes is theirs.
+
+A runtime marked `platform: true` gets a platform grant instead: from the admin's own tenantless token, with a second factor from the last 15 minutes, for at most an hour, naming only `t10-ops` and `ai-gateway-llm`. Its tokens carry the reserved tenant `platform` and `plat: true`. The reserved tenant lets services that key everything on a tenant (the harness, the model gateway's audit and quotas) run it unchanged. The claim, together with the chain, is what proves it's a platform grant.
+
+- **The database.** It keeps a platform grant on a platform admin. A trigger checks the role at insert, and the membership foreign key skips the reserved tenant. Each mint rechecks the role in code.
+- **Its own runtime.** The SRE agent runs under a runtime account of its own, not Ti's. A prompt injected into a tenant's conversation then has no runtime that could reach `t10-ops`.
+
 ### Tool calls and long runs
 
 A tool call carries one delegated token that identifies both the user and the agent, so tools never need two tokens. The token comes from the grant rather than the user, which lets a run continue for hours while the user is offline.

@@ -66,6 +66,16 @@ These routes take a service token as a bearer token.
 
 Actions and audiences must also be on the runtime's list in `clients.yaml`, which never allows a wildcard or the audience `t10`. A grant lasts 8 hours by default, and extending can't take it past 24 hours from creation.
 
+**Platform grants.** A runtime marked `platform: true` in `clients.yaml` serves platform admins rather than a tenant, as the `t10-ops` add-on's SRE agent does:
+
+- **What it sends.** Its `subject_token` is a platform admin's own token with no tenant, such as the console's.
+- **Who may ask.** auth-server needs the platform role (`403 forbidden`) and a second factor from the last 15 minutes (`403 mfa_needed`).
+- **What it may name.** Only `ops:read`, `ops:content`, `t10-ops` and `ai-gateway-llm`, and no other runtime may list those.
+- **How long it lasts.** At most an hour. `extend` with the same person's tenantless token, under the same conditions, gives it another hour from then.
+- **What its tokens carry.** `tid` is `platform`, a reserved ID no tenant can take, and `plat: true`, and the chain's root reports `platform: true`. A service checks those through the verifier's `Identity.Platform`, never the tenant string.
+- **The mint check.** Each mint rechecks the platform role instead of a membership, so a removed admin's runs stop within 5 minutes.
+- **Mixing them up.** A platform runtime given a tenant's token, or a tenant runtime given a tenantless one, answers `invalid_request`.
+
 A grant ID is safe to store, because it's useless without the runtime's secret. A session secret or user token is not.
 
 ## Token exchange

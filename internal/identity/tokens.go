@@ -36,6 +36,9 @@ type Claims struct {
 	Grant      string `json:"grant,omitempty"`
 	Trigger    string `json:"trg,omitempty"`
 	Automation string `json:"automation,omitempty"`
+	// Platform is set on a platform grant's tokens, whose tid is the reserved
+	// "platform".
+	Platform bool `json:"plat,omitempty"`
 }
 
 // Actor names the runtime acting for the user.
@@ -82,7 +85,7 @@ func (i *Issuer) MintService(serviceID string) (string, time.Time, error) {
 func (i *Issuer) MintDelegated(d agents.Delegation, ttl time.Duration) (string, time.Time, error) {
 	claims := Claims{
 		TenantID: d.TenantID, Scope: d.Scope, Actor: &Actor{Subject: d.RuntimeID}, Grant: d.GrantID,
-		Trigger: d.Trigger, Automation: d.Automation,
+		Trigger: d.Trigger, Automation: d.Automation, Platform: d.Platform,
 	}
 	return i.sign(d.UserID, d.Audiences, ttl, claims)
 }

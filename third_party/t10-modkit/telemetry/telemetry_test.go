@@ -1,14 +1,19 @@
 package telemetry
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func recorder(t *testing.T) *tracetest.SpanRecorder {
@@ -105,5 +110,75 @@ func TestSetupWithBadEndpointStaysOff(t *testing.T) {
 	}
 	if Service() != "t10-test" {
 		t.Fatalf("service %q", Service())
+	}
+}
+
+// captureLogs points the default logger at a buffer through Setup's handler.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	before := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(before) })
+	var buf bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	return &buf
+}
+
+func TestLinesInsideARequestCarryTraceAndTenant(t *testing.T) {
+	for _, endpoint := range []string{"", "http://127.0.0.1:1"} {
+		t.Run("endpoint="+endpoint, func(t *testing.T) {
+			logs := captureLogs(t)
+			shutdown, err := Setup(context.Background(), "t10-test", endpoint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+				defer cancel()
+				_ = shutdown(ctx)
+			})
+			var traceID string
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /v1/things/{id}", func(w http.ResponseWriter, r *http.Request) {
+				ctx := WithTenant(r.Context(), "ten_a")
+				traceID = trace.SpanContextFromContext(ctx).TraceID().String()
+				slog.InfoContext(ctx, "request", "route", r.Pattern)
+			})
+			WrapAll(mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/v1/things/thg_1", nil))
+			line := logs.String()
+			if traceID == "" || traceID == "00000000000000000000000000000000" {
+				t.Fatalf("no trace ID: %q", traceID)
+			}
+			if !strings.Contains(line, "trace_id="+traceID) || !strings.Contains(line, "tenant_id=ten_a") {
+				t.Fatalf("line %q", line)
+			}
+		})
+	}
+}
+
+func TestTraceparentBecomesTheLinesTraceID(t *testing.T) {
+	logs := captureLogs(t)
+	if _, err := Setup(context.Background(), "t10-test", ""); err != nil {
+		t.Fatal(err)
+	}
+	const turn = "4bf92f3577b34da6a3ce929d0e0e4736"
+	ctx, end := Continue(context.Background(), "00-"+turn+"-00f067aa0ba902b7-01", "tool.call")
+	slog.InfoContext(ctx, "tool call", "tool", "work_comment")
+	end()
+	if !strings.Contains(logs.String(), "trace_id="+turn) {
+		t.Fatalf("line %q", logs.String())
+	}
+}
+
+func TestLinesWithoutContextAndFreeTextTenant(t *testing.T) {
+	logs := captureLogs(t)
+	InstallLogHandler()
+	InstallLogHandler() // twice wraps once
+	slog.InfoContext(WithTenant(context.Background(), "a tenant, with words"), "x")
+	slog.Info("y")
+	if strings.Contains(logs.String(), "tenant_id") || strings.Contains(logs.String(), "trace_id") {
+		t.Fatalf("lines %q", logs.String())
+	}
+	if _, ok := slog.Default().Handler().(logHandler); !ok {
+		t.Fatalf("handler %T", slog.Default().Handler())
 	}
 }

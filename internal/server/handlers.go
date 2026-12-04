@@ -5,6 +5,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"auth-server/internal/audit"
 	"auth-server/internal/directory"
 	"auth-server/internal/identity"
+	"auth-server/internal/partners"
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request, _ identity.Principal) {
@@ -68,6 +70,8 @@ type tokenRequest struct {
 	GrantID      string `json:"grant_id"`
 	SubjectToken string `json:"subject_token"`
 	Audience     string `json:"audience"`
+	PartnerID    string `json:"partner_id"`
+	Proof        string `json:"proof"`
 }
 
 // parseTokenRequest takes JSON, which the Mac client's password login sends,
@@ -100,6 +104,8 @@ func parseTokenRequest(r *http.Request) (tokenRequest, error) {
 			GrantID:      r.PostForm.Get("grant_id"),
 			SubjectToken: r.PostForm.Get("subject_token"),
 			Audience:     r.PostForm.Get("audience"),
+			PartnerID:    r.PostForm.Get("partner_id"),
+			Proof:        r.PostForm.Get("proof"),
 		}, nil
 	default:
 		return req, errors.New("unsupported content type")
@@ -145,6 +151,8 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request, _ identity.
 		s.handleGrantExchange(w, r, req)
 	case req.GrantType == grantTypeTokenExchange:
 		s.handleTokenExchange(w, r, req)
+	case req.GrantType == grantTypePartner:
+		s.handlePartnerToken(w, r, req)
 	case req.GrantType == "password" && s.DevMode:
 		// Outside dev mode this grant does not exist, whatever is seeded.
 		token, err := s.Identity.PasswordLogin(ctx, req.Username, req.Password, req.Tenant, s.clientIP(r))
@@ -178,6 +186,8 @@ func writeTokens(w http.ResponseWriter, r *http.Request, tokens identity.Tokens,
 		writeError(w, http.StatusForbidden, "mfa_required", "this tenant requires a second factor; enroll at /v1/account")
 	case errors.Is(err, directory.ErrTenantRequired):
 		writeError(w, http.StatusBadRequest, "invalid_request", "name a tenant: this user belongs to several")
+	case errors.Is(err, identity.ErrPartnerTenant):
+		writeError(w, http.StatusForbidden, "forbidden", "a session from a partner stays in its partner's tenant")
 	case errors.Is(err, directory.ErrTenantDenied), errors.Is(err, directory.ErrNoTenant):
 		writeError(w, http.StatusForbidden, "forbidden", "no active membership in that tenant")
 	default:
@@ -344,6 +354,8 @@ func (s *Server) handleUpdateTenant(w http.ResponseWriter, r *http.Request, p id
 func (s *Server) handleCreateInvitation(w http.ResponseWriter, r *http.Request, p identity.Principal) {
 	var req struct {
 		Role string `json:"role"`
+		// PartnerID makes an invitation only arriving through that partner accepts.
+		PartnerID string `json:"partner_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "malformed request")
@@ -352,9 +364,25 @@ func (s *Server) handleCreateInvitation(w http.ResponseWriter, r *http.Request, 
 	if req.Role == "" {
 		req.Role = directory.RoleMember
 	}
-	token, err := s.Directory.CreateInvitation(r.Context(), audit.ActorUser(p.UserID), r.PathValue("id"), req.Role)
+	if req.PartnerID != "" && s.Partners == nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "partner sign-in is off")
+		return
+	}
+	token, err := s.Directory.CreatePartnerInvitation(r.Context(), audit.ActorUser(p.UserID), r.PathValue("id"), req.Role, req.PartnerID)
 	if err != nil {
 		writeDirectoryError(w, r, err)
+		return
+	}
+	if req.PartnerID != "" {
+		answer := map[string]string{"invite": token}
+		// A launch URL with the invite works only for an adapter that starts at
+		// the partner; others add invite to the proof they make.
+		if partner, err := s.Partners.Get(r.Context(), r.PathValue("id"), req.PartnerID); err == nil {
+			if adapter, ok := s.Partners.Registry().Lookup(partner.Adapter); ok && adapter.BrowserProof() == partners.ProofStart {
+				answer["launch_url"] = s.PublicURL + "/v1/partners/" + req.PartnerID + "/launch?invite=" + url.QueryEscape(token)
+			}
+		}
+		writeJSON(w, http.StatusCreated, answer)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{
@@ -412,6 +440,8 @@ func (s *Server) handleMeAccess(w http.ResponseWriter, r *http.Request, p identi
 		writeInternal(w, r, err)
 		return
 	}
+	// A partner's session carries no platform rights, so it doesn't show them.
+	platform = platform && p.PartnerID == ""
 	verified, err := s.isPlatformAdmin(r, p)
 	if err != nil {
 		writeInternal(w, r, err)

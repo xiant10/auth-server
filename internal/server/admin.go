@@ -32,6 +32,7 @@ func (s *Server) adminHomes(r *http.Request, p identity.Principal) (console, wor
 	if err != nil {
 		return "", "", err
 	}
+	platform = platform && p.PartnerID == ""
 	if platform {
 		console = s.ConsoleURL
 	}
@@ -90,6 +91,7 @@ func (s *Server) homesOf(r *http.Request, p identity.Principal) (homes, error) {
 	if err != nil {
 		return homes{}, err
 	}
+	platform = platform && p.PartnerID == ""
 	if platform && s.ConsoleURL != "" {
 		found.Console = &homeLink{URL: s.ConsoleURL}
 	}

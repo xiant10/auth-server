@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,6 +21,9 @@ import (
 	"auth-server/internal/db"
 	"auth-server/internal/directory"
 	"auth-server/internal/identity"
+	"auth-server/internal/partners"
+	"auth-server/internal/partners/builtin"
+	"auth-server/internal/partners/oidc/fakeop"
 	"auth-server/internal/roles"
 	"auth-server/internal/server"
 )
@@ -127,6 +131,23 @@ func run() error {
 	if err := roleService.Sync(ctx); err != nil {
 		return err
 	}
+	// Partner sign-in, when on: its adapters reach partners only through the
+	// guarded client, and its secrets are sealed with the TOTP key.
+	var partnerStore *partners.Store
+	partnerClient := partners.NewClient(cfg.DevMode)
+	if cfg.Partners {
+		registry := builtin.Registry(partners.Env{Client: partnerClient, DevMode: cfg.DevMode})
+		partnerStore = partners.NewStore(pool, totpKey, registry)
+		slog.Info("partner sign-in on", "adapters", registry.Kinds())
+	}
+	var fakeOIDC http.Handler
+	if cfg.FakeOIDC {
+		op := fakeop.New(fakeOIDCClient, fakeOIDCSecret)
+		op.SetIssuer(strings.TrimRight(cfg.PublicURL, "/") + "/dev/fake-oidc")
+		fakeOIDC = op
+		slog.Warn("AUTH_FAKE_OIDC=on: a fake OIDC provider signs anyone in at /dev/fake-oidc. Not for production",
+			"issuer", op.Issuer(), "client_id", fakeOIDCClient)
+	}
 	srv := server.New(server.Deps{
 		Pool:             pool,
 		Identity:         ids,
@@ -142,8 +163,11 @@ func run() error {
 		WorkbenchURL:     cfg.WorkbenchURL,
 		AppURLs:          cfg.AppURLs,
 		TrustProxy:       cfg.TrustProxy,
+		Partners:         partnerStore,
+		PartnerClient:    partnerClient,
+		FakeOIDC:         fakeOIDC,
 	})
-	go purgeLoop(ctx, ids)
+	go purgeLoop(ctx, ids, partnerStore)
 
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -174,7 +198,7 @@ func run() error {
 }
 
 // purgeLoop clears expired rows. Every replica runs it, which is harmless.
-func purgeLoop(ctx context.Context, ids *identity.Service) {
+func purgeLoop(ctx context.Context, ids *identity.Service, partnerStore *partners.Store) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
@@ -184,6 +208,11 @@ func purgeLoop(ctx context.Context, ids *identity.Service) {
 		case <-ticker.C:
 			if err := ids.Purge(ctx); err != nil {
 				slog.ErrorContext(ctx, "purge failed", "error", err)
+			}
+			if partnerStore != nil {
+				if err := partnerStore.Purge(ctx); err != nil {
+					slog.ErrorContext(ctx, "purge partners failed", "error", err)
+				}
 			}
 		}
 	}
@@ -209,3 +238,10 @@ func loadKeys(cfg config.Config) (*identity.KeySet, error) {
 	}
 	return identity.NewKeySet(current, next), nil
 }
+
+// The dev fake OIDC provider's client. It signs anyone in, so its secret
+// protects nothing; it's fixed so a dev partner can be registered with it.
+const (
+	fakeOIDCClient = "t10-dev"
+	fakeOIDCSecret = "fake-oidc-secret"
+)

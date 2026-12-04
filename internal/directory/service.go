@@ -585,19 +585,41 @@ func hashToken(token string) []byte {
 
 // CreateInvitation returns a single-use link token that expires in 7 days.
 func (s *Service) CreateInvitation(ctx context.Context, actor, tenantID, role string) (string, error) {
+	return s.CreatePartnerInvitation(ctx, actor, tenantID, role, "")
+}
+
+// CreatePartnerInvitation is an invitation that only arriving through partnerID
+// accepts, which also links the person to that partner. An empty partnerID is
+// an ordinary invitation.
+func (s *Service) CreatePartnerInvitation(ctx context.Context, actor, tenantID, role, partnerID string) (string, error) {
 	b := make([]byte, 32)
 	rand.Read(b) // Never fails; see crypto/rand.
 	token := base64.RawURLEncoding.EncodeToString(b)
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var partner *string
+		if partnerID != "" {
+			partner = &partnerID
+			var ok bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM auth.partners WHERE id = $1 AND tenant_id = $2)", partnerID, tenantID).Scan(&ok); err != nil {
+				return fmt.Errorf("check partner: %w", err)
+			}
+			if !ok {
+				return ErrNotFound
+			}
+		}
 		_, err := tx.Exec(ctx,
-			"INSERT INTO auth.invitations (token_hash, tenant_id, role, created_by, expires_at) VALUES ($1, $2, $3, $4, $5)",
-			hashToken(token), tenantID, role, actor, time.Now().Add(invitationTTL))
+			"INSERT INTO auth.invitations (token_hash, tenant_id, role, created_by, expires_at, partner_id) VALUES ($1, $2, $3, $4, $5, $6)",
+			hashToken(token), tenantID, role, actor, time.Now().Add(invitationTTL), partner)
 		if err != nil {
 			return translate(err, "create invitation")
 		}
+		detail := map[string]any{"role": role}
+		if partnerID != "" {
+			detail["partner"] = partnerID
+		}
 		return audit.Write(ctx, tx, audit.Entry{
 			Actor: actor, Scope: audit.ScopeTenant(tenantID), Action: "invitation.create", Target: tenantID,
-			Outcome: audit.Success, Detail: map[string]any{"role": role},
+			Outcome: audit.Success, Detail: detail,
 		})
 	})
 	if err != nil {
@@ -613,7 +635,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, tx pgx.Tx, actor, token,
 	err := tx.QueryRow(ctx,
 		`UPDATE auth.invitations i SET accepted_at = now()
 		 FROM auth.tenants t
-		 WHERE t.id = i.tenant_id AND t.status = 'active'
+		 WHERE t.id = i.tenant_id AND t.status = 'active' AND i.partner_id IS NULL
 		   AND i.token_hash = $1 AND i.accepted_at IS NULL AND i.expires_at > now()
 		 RETURNING i.tenant_id, i.role`, hashToken(token)).Scan(&tenantID, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -623,6 +645,32 @@ func (s *Service) AcceptInvitation(ctx context.Context, tx pgx.Tx, actor, token,
 		return Member{}, fmt.Errorf("spend invitation: %w", err)
 	}
 	return s.AddMember(ctx, tx, actor, tenantID, userID, role)
+}
+
+// AcceptPartnerInvitation spends an invitation that names partnerID, for a
+// person arriving through that partner, and adds them inside tx.
+func (s *Service) AcceptPartnerInvitation(ctx context.Context, tx pgx.Tx, actor, token, partnerID, userID string) error {
+	var tenantID, role string
+	err := tx.QueryRow(ctx,
+		`UPDATE auth.invitations i SET accepted_at = now()
+		 FROM auth.tenants t
+		 WHERE t.id = i.tenant_id AND t.status = 'active' AND i.partner_id = $2
+		   AND i.token_hash = $1 AND i.accepted_at IS NULL AND i.expires_at > now()
+		 RETURNING i.tenant_id, i.role`, hashToken(token), partnerID).Scan(&tenantID, &role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvitationInvalid
+	}
+	if err != nil {
+		return fmt.Errorf("spend invitation: %w", err)
+	}
+	_, err = s.AddMember(ctx, tx, actor, tenantID, userID, role)
+	return err
+}
+
+// Join adds a member inside tx, for partner sign-in.
+func (s *Service) Join(ctx context.Context, tx pgx.Tx, actor, tenantID, userID, role string) error {
+	_, err := s.AddMember(ctx, tx, actor, tenantID, userID, role)
+	return err
 }
 
 // translate maps constraint failures to the service's errors.

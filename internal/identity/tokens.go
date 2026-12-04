@@ -39,6 +39,10 @@ type Claims struct {
 	// Platform is set on a platform grant's tokens, whose tid is the reserved
 	// "platform".
 	Platform bool `json:"plat,omitempty"`
+	// PartnerID and AMR are set on a session a partner started: which partner,
+	// and "partner", with "mfa" when it vouched for a second factor.
+	PartnerID string   `json:"pid,omitempty"`
+	AMR       []string `json:"amr,omitempty"`
 }
 
 // Actor names the runtime acting for the user.
@@ -65,6 +69,17 @@ func (i *Issuer) JWKS() JWKS { return i.keys.JWKS() }
 // admin with no membership.
 func (i *Issuer) MintAccess(userID, tenantID, sessionID string) (string, time.Time, error) {
 	claims := Claims{TenantID: tenantID, Scope: ScopeAgentUse, SessionID: sessionID}
+	return i.sign(userID, []string{AudienceT10}, AccessTokenTTL, claims)
+}
+
+// MintPartnerAccess signs a user access token for a session a partner started.
+// Services read it as any other user token; pid and amr say where it came from.
+func (i *Issuer) MintPartnerAccess(userID, tenantID, sessionID, partnerID string, vouchedMFA bool) (string, time.Time, error) {
+	amr := []string{"partner"}
+	if vouchedMFA {
+		amr = append(amr, "mfa")
+	}
+	claims := Claims{TenantID: tenantID, Scope: ScopeAgentUse, SessionID: sessionID, PartnerID: partnerID, AMR: amr}
 	return i.sign(userID, []string{AudienceT10}, AccessTokenTTL, claims)
 }
 

@@ -400,6 +400,9 @@ type Principal struct {
 	MFARecent bool
 	// DeviceID is set on a mobile app's session.
 	DeviceID string
+	// PartnerID is set on a session a partner started, and PartnerTenant is the
+	// tenant it stays in. Such a session never carries platform rights.
+	PartnerID, PartnerTenant string
 	// Service is set on an accessService route, where no user is involved.
 	Service ServiceAccount
 }
@@ -416,18 +419,21 @@ func (s *Service) Authenticate(ctx context.Context, raw string) (Principal, erro
 		return Principal{}, fmt.Errorf("%w: no session", ErrInvalidToken)
 	}
 	var mfaAt *time.Time
-	var deviceID *string
+	var deviceID, partnerID, partnerTenant *string
 	err = s.pool.QueryRow(ctx,
-		`SELECT s.mfa_at, s.device_id FROM auth.sessions s
+		`SELECT s.mfa_at, s.device_id, pl.partner_id, pp.tenant_id FROM auth.sessions s
 		 JOIN auth.users u ON u.id = s.user_id
 		 LEFT JOIN auth.devices d ON d.id = s.device_id
+		 LEFT JOIN auth.partner_links pl ON pl.id = s.partner_link_id
+		 LEFT JOIN auth.partners pp ON pp.id = pl.partner_id
 		 WHERE s.id = $1 AND s.user_id = $2
 		   AND u.status = 'active'
 		   AND s.revoked_at IS NULL
 		   AND d.revoked_at IS NULL
+		   AND (s.partner_link_id IS NULL OR (pl.removed_at IS NULL AND pp.status = 'active'))
 		   AND s.idle_expires_at > now()
 		   AND (s.absolute_expires_at IS NULL OR s.absolute_expires_at > now())`,
-		claims.SessionID, claims.Subject).Scan(&mfaAt, &deviceID)
+		claims.SessionID, claims.Subject).Scan(&mfaAt, &deviceID, &partnerID, &partnerTenant)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Principal{}, fmt.Errorf("%w: session ended", ErrInvalidToken)
 	}
@@ -440,6 +446,9 @@ func (s *Service) Authenticate(ctx context.Context, raw string) (Principal, erro
 	}
 	if deviceID != nil {
 		p.DeviceID = *deviceID
+	}
+	if partnerID != nil {
+		p.PartnerID, p.PartnerTenant = *partnerID, *partnerTenant
 	}
 	return p, nil
 }
@@ -481,6 +490,7 @@ func (s *Service) BrowserSession(ctx context.Context, cookie string) (Principal,
 	}
 	p := Principal{SessionID: sessionID}
 	var mfaAt *time.Time
+	var partnerID, partnerTenant *string
 	err := s.pool.QueryRow(ctx,
 		`UPDATE auth.sessions s
 		 SET idle_expires_at = LEAST(now() + $3::interval, s.absolute_expires_at)
@@ -488,8 +498,13 @@ func (s *Service) BrowserSession(ctx context.Context, cookie string) (Principal,
 		 WHERE u.id = s.user_id AND s.id = $1 AND s.secret_hash = $2 AND s.client_id = 'browser'
 		   AND u.status = 'active' AND s.revoked_at IS NULL
 		   AND s.idle_expires_at > now() AND s.absolute_expires_at > now()
-		 RETURNING s.user_id, s.mfa_at`,
-		sessionID, hashSecret(secret), fmt.Sprintf("%d seconds", int(browserIdleTTL.Seconds()))).Scan(&p.UserID, &mfaAt)
+		   AND (s.partner_link_id IS NULL OR EXISTS (
+		        SELECT 1 FROM auth.partner_links pl JOIN auth.partners pp ON pp.id = pl.partner_id
+		        WHERE pl.id = s.partner_link_id AND pl.removed_at IS NULL AND pp.status = 'active'))
+		 RETURNING s.user_id, s.mfa_at,
+		   (SELECT pl.partner_id FROM auth.partner_links pl WHERE pl.id = s.partner_link_id),
+		   (SELECT pp.tenant_id FROM auth.partner_links pl JOIN auth.partners pp ON pp.id = pl.partner_id WHERE pl.id = s.partner_link_id)`,
+		sessionID, hashSecret(secret), fmt.Sprintf("%d seconds", int(browserIdleTTL.Seconds()))).Scan(&p.UserID, &mfaAt, &partnerID, &partnerTenant)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Principal{}, ErrInvalidToken
 	}
@@ -498,6 +513,9 @@ func (s *Service) BrowserSession(ctx context.Context, cookie string) (Principal,
 	}
 	p.MFA = mfaAt != nil
 	p.MFARecent = mfaAt != nil && time.Since(*mfaAt) < PlatformMFAWindow
+	if partnerID != nil {
+		p.PartnerID, p.PartnerTenant = *partnerID, *partnerTenant
+	}
 	return p, nil
 }
 

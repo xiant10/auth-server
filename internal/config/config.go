@@ -63,6 +63,13 @@ type Config struct {
 	LiveKitAPIKey    string
 	LiveKitAPISecret string
 
+	// Partners is AUTH_PARTNERS=on: tenants may trust partners that have already
+	// signed people in. Off, its routes answer 404.
+	Partners bool
+	// FakeOIDC is AUTH_FAKE_OIDC=on: a fake OIDC provider at /dev/fake-oidc,
+	// to try partner sign-in with. Dev mode only.
+	FakeOIDC bool
+
 	// WeChatAppID and WeChatAppSecret turn on sign-in from the WeChat mini-program.
 	// Both, or neither.
 	WeChatAppID, WeChatAppSecret string
@@ -115,6 +122,23 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.DevMode = true
 	default:
 		return Config{}, errors.New("AUTH_DEV_MODE must be true or false")
+	}
+	switch getenv("AUTH_PARTNERS") {
+	case "", "off":
+	case "on":
+		cfg.Partners = true
+	default:
+		return Config{}, errors.New(`AUTH_PARTNERS must be "on", "off" or unset`)
+	}
+	switch getenv("AUTH_FAKE_OIDC") {
+	case "", "off":
+	case "on":
+		if !cfg.DevMode {
+			return Config{}, errors.New("AUTH_FAKE_OIDC needs AUTH_DEV_MODE=true")
+		}
+		cfg.FakeOIDC = true
+	default:
+		return Config{}, errors.New(`AUTH_FAKE_OIDC must be "on", "off" or unset`)
 	}
 	switch getenv("AUTH_WAIVE_PLATFORM_MFA") {
 	case "":

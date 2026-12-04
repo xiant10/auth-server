@@ -14,6 +14,7 @@ The flows have their own guides, which this page doesn't repeat:
 
 - [`service-api.md`](guides/service-api.md): service tokens, agent grants, token exchange, room admission, verifying a token, org reads and business roles.
 - [`mobile-api.md`](guides/mobile-api.md): device keys, request signing, and which call comes when in the mobile app and the WeChat mini-program.
+- [`partner-api.md`](guides/partner-api.md): a partner app handing people it signed in to t10, from the browser or its backend.
 - [`sign-in-and-landing.md`](sign-in-and-landing.md): the hosted pages, the front door and the tenant picker.
 - [`openapi.yaml`](openapi.yaml): the machine-readable spec of the mobile and `/v1/me` routes.
 
@@ -72,6 +73,7 @@ Every refusal by a user route is written to the audit log, in the tenant when th
 | `agent_grant` | `client_id`, `client_secret`, `grant_id`, optional `audience` | A delegated token for an agent run. `audience` may only be the runtime's `archive_audience`, on the grant, and then the token is for that audience alone; anything else answers `invalid_request` |
 | `urn:ietf:params:oauth:grant-type:token-exchange` | `client_id`, `client_secret`, `subject_token`, `audience` | The same delegation, narrowed to one module |
 | `password` | `username`, `password`, optional `tenant` | Dev mode only. Elsewhere it answers `unsupported_grant_type` |
+| `urn:t10:params:oauth:grant-type:partner` | `partner_id`, `proof` | A partner's backend handing over a person it signed in: an access token and a refresh token for client `partner:<partner_id>`, which refreshes with no secret. With `AUTH_PARTNERS=on` only. See [Partner sign-in](#partner-sign-in) |
 
 ```http
 POST /v1/token
@@ -95,6 +97,8 @@ Every token is a JWT signed with ES256; check it against the keys at `/.well-kno
 | A person's access token | The person, `usr_…` | `["t10"]` | `tid`, the active tenant (empty only for a platform admin with no tenant); `sid`, the session; `scope: "agent:use"` |
 | A delegated token, for an agent run | The person or agent account the run acts for | The services the grant names, never `t10` | `tid`; `scope`, the run's actions; `act.sub`, the runtime's `svc_…`; `grant`, the grant ID; `trg`, why it runs (`user`, `voice`, `schedule`, `event`, `webhook` or `agent`); `automation`, when an automation started it |
 | A service token | The service, `svc_…` | `["t10"]` | Nothing else: no tenant, session or scope, so no user route accepts it |
+
+A person's access token from a session a partner started also carries `pid`, the partner, and `amr`: `["partner"]`, or `["partner", "mfa"]` when the partner vouched for a second factor. Services can ignore both: the token reads as any other person's.
 
 ```json
 {
@@ -207,7 +211,12 @@ Tenant admin routes, under `/v1/tenants/{id}`.
 | `GET /members` | Members with names, roles, status, manager and unit |
 | `PATCH /members/{user}` | Change `role` (`member` or `admin`) or `status` (`active` or `inactive`). The last admin can't go (`409 last_admin`) |
 | `POST /members/{user}/reset-link` | A one-time password reset link to hand over |
-| `POST /invitations` | An invitation for `role`, answering its link |
+| `POST /invitations` | An invitation for `role`, answering its link. With `partner_id`, only arriving through that partner accepts it, and it answers `invite`, which the partner adds to its proof; for an adapter that starts at the partner, such as `oidc`, also `launch_url` |
+| `GET`, `POST /partners` | The tenant's partners, or register one: `{name, adapter, settings, secrets, claim_map?, new_users?, allow?, vouches_mfa?}` |
+| `GET`, `PATCH /partners/{pid}` | Read or change one; `{"status": "disabled"}` ends every session it started. Secrets are answered only as `{set, set_at}` |
+| `POST /partners/{pid}/check` | Try its configuration without signing anyone in: `{ok, found}` or `{ok: false, setting?, problem}` |
+| `GET`, `POST /partners/{pid}/links` | Its links, or link a member: `{subject, user_id}` |
+| `DELETE /partners/{pid}/links/{subject}` | Remove a link, ending the sessions it started |
 | `GET`, `POST /units` | List units, or create one: `{name, kind, parent_id?}` |
 | `PUT /units/{unit}` | Change `name`, `kind`, `parent_id`, `lead_user_id`. A loop answers `409 cycle` |
 | `DELETE /units/{unit}?move=up` | Remove a unit. With members and no `move=up`, it answers `409 unit_in_use` |
@@ -222,6 +231,28 @@ Tenant admin routes, under `/v1/tenants/{id}`.
 | `GET`, `POST /roles`; `GET`, `PATCH /roles/{role}` | Business roles. A change needs the `revision` read (`409 stale_revision`) |
 | `GET`, `POST /members/{user}/role-assignments` | A member's role assignments, or assign `role_id` |
 | `DELETE /members/{user}/role-assignments/{assignment}?revision=` | Revoke one |
+
+Writing a partner or a link needs the caller's own second factor from the last 15 minutes (`409 mfa_needed`); one a partner vouched for doesn't count.
+
+## Partner sign-in
+
+With `AUTH_PARTNERS=on`, a tenant can trust partners that have already signed people in. Each partner has an adapter, the one piece that knows how the partner proves who someone is. Everything after it is shared: the account linked to the partner's subject, or made under the partner's `new_users` rule (`create`, within `allow`, or `linked_only`), the tenant's second-factor rule, the session and the audit. A partner's session stays in the partner's tenant and never carries platform rights. [`partner-api.md`](guides/partner-api.md) is the guide for a partner's developers.
+
+| Method and path | Access | Does |
+| --- | --- | --- |
+| `GET /v1/partner-adapters` | User | The adapters offered, each with its `settings` (name, type, required, secret, labels in `en` and `zh`), `default_claims` and `browser_proof` |
+| `GET`, `POST /v1/partners/{pid}/launch` | Public | A browser arriving from the partner. An adapter that starts at the partner sends it there; any other reads its proof from the request, a bearer token only from a POST form. `return_to` (or `target_link_uri`) must be one of this deployment's apps, Workbench by default. Someone else signed in on this browser is signed out first |
+| `GET /v1/partners/{pid}/callback` | Public | The browser coming back, for adapters that start at the partner. Its `state` must match the cookie the launch set in this browser |
+| `GET /dev/fake-oidc/…`, `POST /dev/fake-oidc/token` | Public | Only with `AUTH_FAKE_OIDC=on`, in dev mode: a fake OIDC provider for trying partner sign-in |
+
+Adapters:
+
+| `adapter` | The partner sends | Settings |
+| --- | --- | --- |
+| `oidc` | A browser goes to the provider with PKCE, `state` and `nonce`, and comes back to the callback with a code. A backend sends an ID token issued to t10's `client_id`, as `proof` | `issuer` (its discovery must name the same issuer), `client_id`, the secret `client_secret`, `scopes`, `token_auth` (`client_secret_basic` or `client_secret_post`), `max_age` for a backend's ID token (default 300, at most 900 seconds). Only asymmetric signatures |
+| `signed_link` | Parameters it signed, such as `uid=k-1001&ts=…&nonce=…&sign=…`, by redirect or as a backend's `proof` | `algorithm` (`hmac-sha256` with the secret `secret`, or `rsa-sha256`/`ecdsa-sha256` with `public_key`; MD5 and SHA-1 are refused), parameter names, `signed_params`, `encoding`, `max_age` (at most 900 seconds) |
+
+A refused hand-over answers only its class; the tenant's audit log has `partner.signin` with the reason.
 
 ## Platform administration
 
@@ -257,11 +288,13 @@ Platform admin routes, used by `t10-console`.
 | 401 | `invalid_client` | Wrong client or service secret, or a disabled service |
 | 403 | `forbidden` | Not permitted, or a cross-origin write |
 | 403 | `mfa_required` | The tenant requires a second factor |
+| 403 | `not_linked` | A partner's subject with no account here, which its rule doesn't let it make |
 | 403 | `registration_closed` | Registration needs an invitation |
 | 404 | `not_found`, `unknown_module` | No such record, or a module that isn't deployed |
 | 409 | `conflict`, `stale_revision`, `role_disabled`, `cycle`, `unit_in_use`, `last_admin`, `last_platform_admin`, `platform_admin`, `user_suspended`, `mfa_needed` | The change conflicts with the current state, as named |
 | 429 | `rate_limited` | Too many attempts |
 | 503 | `unavailable` | A dependency is down |
+| 503 | `partner_unavailable` | A partner couldn't be reached; try again |
 | 500 | `server_error` | Logged with the route; retry later |
 
 The mobile routes add their own codes, such as `device_approval_required` and `device_revoked`, listed in [`mobile-api.md`](guides/mobile-api.md).

@@ -293,6 +293,8 @@ var zhText = map[string]string{
 	// Signing in, registering and recovering.
 	"Sign in":                             "登录",
 	"Sign-in failed":                      "登录失败",
+	"Show password":                       "显示密码",
+	"Hide password":                       "隐藏密码",
 	"Create an account":                   "创建账户",
 	"Create account":                      "创建账户",
 	"Lost your password?":                 "忘记密码？",

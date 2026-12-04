@@ -74,6 +74,11 @@ main.wide h1 { margin-bottom: 1.25rem; }
 form > label { margin-top: .9rem; }
 form > input:not([type=hidden]) { width: 100%; }
 form > button { width: 100%; margin-top: 1.15rem; }
+.password-field { display: flex; gap: .5rem; }
+.password-field input { flex: 1; min-width: 0; width: 100%; }
+.password-field button { display: grid; flex: none; place-items: center; width: 2.6rem; margin: 0; padding: .45rem; }
+.password-field svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.password-field svg[hidden] { display: none; }
 .error, .notice { border-radius: 8px; padding: .6rem .8rem; font-size: .9rem; }
 .error { background: var(--danger-soft); color: var(--danger); }
 .notice { background: var(--ok-soft); color: var(--ok); }
@@ -216,7 +221,13 @@ button.quiet.danger:hover { background: var(--danger-soft); }
 <label for="name">{{t "Username, phone or email"}}</label>
 <input id="name" name="name" autocomplete="username" required{{if .SignInName}} value="{{.SignInName}}"{{else}} autofocus{{end}}>
 <label for="password">{{t "Password"}}</label>
+<div class="password-field">
 <input id="password" name="password" type="password" autocomplete="current-password" required{{if .SignInName}} autofocus{{end}}>
+<button class="quiet" type="button" id="toggle-password" aria-label="{{t "Show password"}}" aria-controls="password" aria-pressed="false">
+<svg id="show-password-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+<svg id="hide-password-icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a13.6 13.6 0 0 1-3.2 3.9M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10.7 10.7 0 0 0 2.1-.2"/></svg>
+</button>
+</div>
 <button>{{t "Sign in"}}</button>
 </form>
 <p class="links"><a href="/v1/register?next={{.Next}}">{{t "Create an account"}}</a> · <a href="/v1/recover">{{t "Lost your password?"}}</a></p>
@@ -228,6 +239,20 @@ button.quiet.danger:hover { background: var(--danger-soft); }
 </section>
 <script nonce="{{.Nonce}}">
 (function () {
+  var password = document.getElementById("password");
+  var passwordToggle = document.getElementById("toggle-password");
+  var showIcon = document.getElementById("show-password-icon");
+  var hideIcon = document.getElementById("hide-password-icon");
+  var showPasswordText = {{t "Show password"}};
+  var hidePasswordText = {{t "Hide password"}};
+  passwordToggle.addEventListener("click", function () {
+    var visible = password.type === "password";
+    password.type = visible ? "text" : "password";
+    passwordToggle.setAttribute("aria-label", visible ? hidePasswordText : showPasswordText);
+    passwordToggle.setAttribute("aria-pressed", visible ? "true" : "false");
+    showIcon.toggleAttribute("hidden", visible);
+    hideIcon.toggleAttribute("hidden", !visible);
+  });
   var box = document.getElementById("qr");
   var image = document.getElementById("qr-image");
   var status = document.getElementById("qr-status");

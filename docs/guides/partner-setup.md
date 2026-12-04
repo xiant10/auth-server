@@ -23,7 +23,7 @@ AUTH=https://auth.example.com
 curl -s $AUTH/v1/partner-adapters -H "Authorization: Bearer $TOKEN"
 ```
 
-That call lists the adapters this deployment offers, each with its settings and their labels. `signed_link` and `oidc` are offered now.
+That call lists the adapters this deployment offers, each with its settings and their labels. `signed_link`, `oidc` and `jwt` are offered now.
 
 ## Choose how the partner proves who someone is
 
@@ -31,8 +31,9 @@ That call lists the adapters this deployment offers, each with its settings and 
 | --- | --- | --- |
 | Sign a link with a shared key or its private key | `signed_link` | You give it a shared signing key, or it gives you its public key |
 | Act as an OpenID Connect provider | `oidc` | It registers t10 as a client and gives you its issuer, client ID and client secret |
+| Sign a JWT with its private key, from its backend | `jwt` | It gives you its issuer and its public keys (a JWKS URL, or the keys); you agree on an audience |
 
-If the partner can do neither, a small service of its own can check its own sign-in and sign links for it.
+If the partner can do none of these, a small service of its own can check its own sign-in and sign links for it.
 
 ## Register a signed_link partner
 
@@ -95,6 +96,29 @@ curl -s -X POST $AUTH/v1/tenants/ten_acme/partners/<partner_id>/check -H "Author
 
 `{"ok": true, "found": {…}}` lists the endpoints t10 found. `{"ok": false, "setting": …, "problem": …}` names what to fix.
 
+## Register a jwt partner
+
+```bash
+curl -s -X POST $AUTH/v1/tenants/ten_acme/partners -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{
+  "name": "Partner backend",
+  "adapter": "jwt",
+  "settings": {"issuer": "https://partner.example", "audience": "t10",
+               "jwks_url": "https://partner.example/.well-known/jwks.json"},
+  "new_users": "linked_only"
+}'
+```
+
+| Setting | Default | Means |
+| --- | --- | --- |
+| `issuer` | (required) | The JWT's `iss` |
+| `audience` | (required) | Must be in the JWT's `aud`. Use one no other partner uses |
+| `algorithms` | `ES256 RS256 PS256 EdDSA` | The ones the partner may sign with. `HS256` and `none` are refused |
+| `jwks_url` | | The partner's JWKS, over `https`. Keys are cached and fetched again when the partner rotates |
+| `public_keys` | | Instead of `jwks_url`: a JWKS, or one or more PEM public keys. Never a private key |
+| `max_age` | `300` | How old a JWT may be, by its `iat`, in seconds, at most 900 |
+
+Give either `jwks_url` or `public_keys`, not both. `/check` fetches the JWKS and lists its key IDs. A browser launch for a `jwt` partner must be a form `POST`, never a link.
+
 ## Decide who may get in
 
 **New people.** `new_users` decides what happens when the partner names someone t10 doesn't know yet:
@@ -122,6 +146,7 @@ Send the partner's developers [`partner-api.md`](partner-api.md) and:
 - the partner ID and the launch URL, `https://auth.example.com/v1/partners/<partner_id>/launch`
 - for `signed_link`: the signing key, over a channel you'd trust with a password, and the parameter names if you changed them
 - for `oidc`: the redirect URI above
+- for `jwt`: the issuer and audience you set
 
 People the partner hands over land in Workbench, signed in to your workspace. Their sessions never leave it and never carry platform rights.
 
@@ -139,12 +164,12 @@ The partner only sees the class of a refusal, such as `invalid_grant`. Your tena
 
 | `reason` | Means | Usually |
 | --- | --- | --- |
-| `bad_signature` | The signature or ID token didn't verify | A different key on each side; parameters signed in another order; a signed value changed by URL escaping |
+| `bad_signature` | The signature, ID token or JWT didn't verify, or used an algorithm you don't allow | A different key on each side; parameters signed in another order; a signed value changed by URL escaping |
 | `expired` | Older than `max_age`, or from the future | A clock that drifts on the partner's host |
 | `replayed` | That nonce or ID token was used before | A link reused, such as by a refresh or a link shared in a chat |
 | `malformed` | Missing or unreadable parameters, or a signed value holding `&` | The partner's link builder |
 | `no_subject` | No subject in the proof | `subject_param` or `claim_map.subject` |
-| `wrong_partner` | Meant for another client or partner | `client_id`, or the ID token's audience |
+| `wrong_partner` | Meant for another client or partner | `client_id`, or the token's `iss` or `aud` |
 | `rejected_by_partner` | The provider answered with an error, or the person declined | The provider's own log |
 | `partner_unavailable` | t10 couldn't reach the partner | The provider is down, or its address isn't reachable from auth-server |
 | `partner_disabled` | You disabled it | |

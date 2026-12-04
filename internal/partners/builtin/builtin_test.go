@@ -13,6 +13,7 @@ import (
 
 	"auth-server/internal/partners"
 	"auth-server/internal/partners/adaptertest"
+	"auth-server/internal/partners/jwtpartner"
 	"auth-server/internal/partners/oidc"
 	"auth-server/internal/partners/oidc/fakeop"
 	"auth-server/internal/partners/signedlink"
@@ -23,6 +24,7 @@ import (
 var fakes = map[string]func(t *testing.T, env partners.Env, clock *clock) adaptertest.Fake{
 	signedlink.Kind: signedLinkFake,
 	oidc.Kind:       oidcFake,
+	jwtpartner.Kind: jwtFake,
 }
 
 // clock is a test's time, which a fake may move on.
@@ -74,6 +76,36 @@ func oidcFake(t *testing.T, env partners.Env, c *clock) adaptertest.Fake {
 		NoSubject: func() partners.Proof { return proof(op.IDToken(nil)) },
 		// The same provider, but the token is for another client.
 		ForOther: func(s string) partners.Proof { return proof(other.IDToken(map[string]any{"sub": s})) },
+		Down: func() {
+			op.Rotate()
+			c.Advance(2 * time.Minute)
+			srv.Close()
+		},
+		Client: env.Client,
+	}
+}
+
+// jwtFake signs with the fake provider's key, served as a bare JWKS. The
+// partner's audience is t10's; another partner's is someone else's.
+func jwtFake(t *testing.T, env partners.Env, c *clock) adaptertest.Fake {
+	op := fakeop.New("t10-at-partner", "unused")
+	op.SetClock(c.Now)
+	srv := httptest.NewServer(op)
+	t.Cleanup(srv.Close)
+	op.SetIssuer("https://partner.example")
+	proof := func(raw string) partners.Proof { return partners.Proof{Raw: raw, Backend: true} }
+	return adaptertest.Fake{
+		Partner: partners.Partner{ID: "prt_fake_jwt", Adapter: jwtpartner.Kind, Settings: map[string]string{
+			"issuer": "https://partner.example", "audience": "t10-at-partner", "jwks_url": srv.URL + "/jwks",
+		}},
+		Valid: func(s string) partners.Proof { return proof(op.IDToken(map[string]any{"sub": s})) },
+		Expired: func(s string) partners.Proof {
+			return proof(op.IDToken(map[string]any{"sub": s, "iat": c.Now().Add(-10 * time.Minute).Unix(), "exp": nil}))
+		},
+		NoSubject: func() partners.Proof { return proof(op.IDToken(nil)) },
+		ForOther: func(s string) partners.Proof {
+			return proof(op.IDToken(map[string]any{"sub": s, "aud": "another-partner's-audience"}))
+		},
 		Down: func() {
 			op.Rotate()
 			c.Advance(2 * time.Minute)

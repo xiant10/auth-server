@@ -9,8 +9,10 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"math/big"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -109,6 +111,15 @@ func (k *Keys) key(ctx context.Context, url, kid string) (publicKey, error) {
 		return key, nil
 	}
 	return publicKey{}, partners.Refuse(partners.ReasonBadSignature)
+}
+
+// KeyIDs fetches the set at url now, for a partner check, and names its keys.
+func (k *Keys) KeyIDs(ctx context.Context, url string) ([]string, error) {
+	keys, err := k.fetch(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(keys)), nil
 }
 
 func (s *keySet) find(kid string) (publicKey, bool) {

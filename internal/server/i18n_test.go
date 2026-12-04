@@ -128,7 +128,10 @@ func TestSignedOutPagesFollowTheBrowserLanguage(t *testing.T) {
 		}
 	}
 	status, body := b.getIn(t, "/v1/signin", "en")
-	wantPage(t, status, body, http.StatusOK, `<html lang="en">`, "Username, phone or email")
+	wantPage(t, status, body, http.StatusOK, `<html lang="en">`, "Username, phone or email",
+		`id="toggle-password" aria-label="Show password" aria-controls="password" aria-pressed="false">`,
+		`<circle cx="12" cy="12" r="3"/>`, `.password-field svg[hidden] { display: none; }`,
+		`showIcon.toggleAttribute("hidden", visible);`, `hideIcon.toggleAttribute("hidden", !visible);`)
 }
 
 func TestLanguageSwitchWorksSignedOut(t *testing.T) {
@@ -141,7 +144,7 @@ func TestLanguageSwitchWorksSignedOut(t *testing.T) {
 		t.Errorf("sent to %q", location)
 	}
 	status, body = b.getIn(t, "/v1/signin", "en")
-	wantPage(t, status, body, http.StatusOK, `<html lang="zh-Hans">`, "或使用 t10 应用扫码", "批准前，请先在应用中核对登录请求。")
+	wantPage(t, status, body, http.StatusOK, `<html lang="zh-Hans">`, "或使用 t10 应用扫码", "批准前，请先在应用中核对登录请求。", "显示密码")
 
 	status, _, body = b.post("/v1/signin", url.Values{"name": {"nobody"}, "password": {"wrong-password"}})
 	wantPage(t, status, body, http.StatusUnauthorized, "登录名或密码错误", `action="/v1/language"`)

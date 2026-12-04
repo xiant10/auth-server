@@ -323,7 +323,7 @@ var zhText = map[string]string{
 	"This invitation is invalid, used or expired.": "此邀请无效、已使用或已过期。",
 	"This link is invalid, used or expired.":       "此链接无效、已使用或已过期。",
 	"Unknown client or redirect address.":          "未知的客户端或重定向地址。",
-	"Sign in again to confirm it's you. Platform actions need an authenticator code from the last 15 minutes.": "请重新登录以确认是您本人。平台操作需要最近 15 分钟内的身份验证器验证码。",
+	"Sign in again to confirm it's you. Platform actions and partner sign-in setup need an authenticator code from the last 15 minutes.": "请重新登录以确认是您本人。平台操作和合作伙伴登录设置需要最近 15 分钟内的身份验证器验证码。",
 	"Sign in to %s": "登录%s",
 	"Property":      "物业",
 	"You've signed out of all t10 apps on this browser.":              "您已退出此浏览器上的所有 t10 应用。",

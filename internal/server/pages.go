@@ -468,7 +468,7 @@ func (s *Server) handleSignInPage(w http.ResponseWriter, r *http.Request, _ iden
 	reason := r.URL.Query().Get("reason")
 	switch reason {
 	case "stepup":
-		notice = "Sign in again to confirm it's you. Platform actions need an authenticator code from the last 15 minutes."
+		notice = "Sign in again to confirm it's you. Platform actions and partner sign-in setup need an authenticator code from the last 15 minutes."
 	case "signedout":
 		notice = "You've signed out of all t10 apps on this browser."
 	case "ended":

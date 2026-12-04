@@ -251,6 +251,7 @@ Adapters:
 | `adapter` | The partner sends | Settings |
 | --- | --- | --- |
 | `oidc` | A browser goes to the provider with PKCE, `state` and `nonce`, and comes back to the callback with a code. A backend sends an ID token issued to t10's `client_id`, as `proof` | `issuer` (its discovery must name the same issuer), `client_id`, the secret `client_secret`, `scopes`, `token_auth` (`client_secret_basic` or `client_secret_post`), `max_age` for a backend's ID token (default 300, at most 900 seconds). Only asymmetric signatures |
+| `jwt` | A JWT it signed with its own key, as a backend's `proof` or a browser's POST form field `proof` (a `GET` answers `405`) | `issuer` (`iss`), `audience` (must be in `aud`), `algorithms` (any of `ES256`, `RS256`, `PS256`, `EdDSA`), either `jwks_url` (`https`) or `public_keys` (a JWKS, or PEM public keys), `max_age` by `iat` (default 300, at most 900 seconds). Single-use by `jti`, or by hash |
 | `signed_link` | Parameters it signed, such as `uid=k-1001&ts=…&nonce=…&sign=…`, by redirect or as a backend's `proof` | `algorithm` (`hmac-sha256` with the secret `secret`, or `rsa-sha256`/`ecdsa-sha256` with `public_key`; MD5 and SHA-1 are refused), parameter names, `signed_params`, `encoding`, `max_age` (at most 900 seconds) |
 
 A refused hand-over answers only its class; the tenant's audit log has `partner.signin` with the reason, and auth-server logs `partner sign-in refused` (or the warning `partner unreachable`, with its cause) with `partner_id`, `tenant_id` and `reason`, never the subject.

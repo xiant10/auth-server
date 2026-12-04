@@ -64,12 +64,19 @@ type Discovery struct {
 }
 
 // New builds the adapter, with its own key cache.
-func New(env partners.Env) *Adapter {
+func New(env partners.Env) *Adapter { return NewShared(env, nil) }
+
+// NewShared builds the adapter on a key cache other adapters use too, such as
+// jwt's. Nil makes its own.
+func NewShared(env partners.Env, keys *Keys) *Adapter {
 	now := env.Now
 	if now == nil {
 		now = time.Now
 	}
-	return &Adapter{client: env.Client, dev: env.DevMode, now: now, keys: NewKeys(env.Client, now), discovery: map[string]discovered{}}
+	if keys == nil {
+		keys = NewKeys(env.Client, now)
+	}
+	return &Adapter{client: env.Client, dev: env.DevMode, now: now, keys: keys, discovery: map[string]discovered{}}
 }
 
 func (*Adapter) Kind() string { return Kind }
@@ -171,12 +178,13 @@ func (a *Adapter) Check(ctx context.Context, p partners.Partner) (map[string]any
 		}
 		return nil, err
 	}
-	if _, err := a.keys.fetch(ctx, d.JWKSURI); err != nil {
+	kids, err := a.keys.KeyIDs(ctx, d.JWKSURI)
+	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
 		"issuer": d.Issuer, "authorization_endpoint": d.AuthorizationEndpoint, "token_endpoint": d.TokenEndpoint,
-		"userinfo_endpoint": d.UserinfoEndpoint, "scopes": strings.Join(c.scopes, " "),
+		"userinfo_endpoint": d.UserinfoEndpoint, "scopes": strings.Join(c.scopes, " "), "key_ids": kids,
 	}, nil
 }
 

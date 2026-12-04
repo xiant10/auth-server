@@ -2,6 +2,11 @@ package server
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -19,6 +24,7 @@ import (
 	"auth-server/internal/directory"
 	"auth-server/internal/partners"
 	"auth-server/internal/partners/builtin"
+	"auth-server/internal/partners/jwtpartner"
 	"auth-server/internal/partners/oidc"
 	"auth-server/internal/partners/oidc/fakeop"
 	"auth-server/internal/partners/signedlink"
@@ -583,6 +589,76 @@ func TestABackendHandsOverAnIDToken(t *testing.T) {
 	// An ID token for another client.
 	if status, _ := grant(op.IDToken(map[string]any{"sub": "k-1001", "aud": "someone-else"})); status != http.StatusBadRequest || h.lastDenial("ten_acme") != partners.ReasonWrongPartner {
 		t.Fatalf("other audience: %d", status)
+	}
+}
+
+// A jwt partner with an inline key: its backend's JWT is a grant, a browser
+// posts it, and a GET carrying it is refused, since the JWT stays usable.
+func TestAJWTPartner(t *testing.T) {
+	h := newHarness(t, true)
+	h.withPartners()
+	h.tenant("ten_acme")
+	admin := h.partnerAdmin("ten_acme")
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	status, out := h.do("POST", "/v1/tenants/ten_acme/partners", admin, map[string]any{
+		"name": "Portal", "adapter": jwtpartner.Kind,
+		"settings": map[string]string{
+			"issuer": "https://portal.example", "audience": "t10", "algorithms": "ES256",
+			"public_keys": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})),
+		},
+	})
+	h.wantStatus(status, out, http.StatusCreated)
+	pid := out["id"].(string)
+	ada := h.user("ada", map[string]string{"ten_acme": directory.RoleMember})
+	h.do("POST", "/v1/tenants/ten_acme/partners/"+pid+"/links", admin, map[string]string{"subject": "k-1001", "user_id": ada})
+	sign := func(claims jwt.MapClaims) string {
+		all := jwt.MapClaims{"iss": "https://portal.example", "aud": "t10", "iat": time.Now().Unix(), "sub": "k-1001", "jti": fmt.Sprint("j", linkNonces.Add(1))}
+		for k, v := range claims {
+			all[k] = v
+		}
+		raw, err := jwt.NewWithClaims(jwt.SigningMethodES256, all).SignedString(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	grant := func(proof string) (int, map[string]any) {
+		return h.token(url.Values{"grant_type": {grantTypePartner}, "partner_id": {pid}, "proof": {proof}})
+	}
+
+	token := sign(nil)
+	status, out = grant(token)
+	if status != http.StatusOK {
+		t.Fatalf("grant: %d %v", status, out)
+	}
+	if c := claimsOf(t, out["access_token"].(string)); c["sub"] != ada || c["pid"] != pid {
+		t.Fatalf("claims: %v", c)
+	}
+	if status, _ := grant(token); status != http.StatusBadRequest || h.lastDenial("ten_acme") != partners.ReasonReplayed {
+		t.Fatalf("replayed: %d", status)
+	}
+	if status, _ := grant(sign(jwt.MapClaims{"aud": "partner-b"})); status != http.StatusBadRequest || h.lastDenial("ten_acme") != partners.ReasonWrongPartner {
+		t.Fatalf("another audience: %d", status)
+	}
+	hs, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"iss": "https://portal.example", "aud": "t10", "iat": time.Now().Unix(), "sub": "k-1001"}).SignedString([]byte("guess"))
+	if status, out := grant(hs); status != http.StatusBadRequest || out["error"] != "invalid_grant" {
+		t.Fatalf("HS256: %d %v", status, out)
+	}
+
+	launch := "/v1/partners/" + pid + "/launch"
+	if status, _, _ := h.browser().get(launch + "?" + url.Values{jwtpartner.Param: {sign(nil)}}.Encode()); status != http.StatusMethodNotAllowed {
+		t.Fatalf("a JWT in a URL: %d", status)
+	}
+	b := h.browser()
+	if status, location, body := b.post(launch, url.Values{jwtpartner.Param: {sign(nil)}}); status != http.StatusSeeOther || location != testWorkbenchURL+"/" {
+		t.Fatalf("posted launch: %d %q %s", status, location, body)
+	}
+	if c := claimsOf(t, h.webApp(b)); c["sub"] != ada || c["pid"] != pid {
+		t.Fatalf("web app token: %v", c)
 	}
 }
 

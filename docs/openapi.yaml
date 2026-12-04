@@ -282,6 +282,9 @@ paths:
         `grant_type=device_refresh`, signed by the session key, purpose
         `refresh`. Passing `tenant` switches the active tenant. The call is
         form-encoded. Nothing rotates, so after a lost response just retry.
+        This endpoint's other grants, such as the partner grant
+        (`urn:t10:params:oauth:grant-type:partner`), aren't part of the mobile
+        API: docs/api.md and docs/guides/partner-api.md describe them.
       operationId: deviceRefresh
       requestBody:
         required: true

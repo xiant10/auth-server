@@ -21,6 +21,7 @@ import (
 	"auth-server/internal/audit"
 	"auth-server/internal/directory"
 	"auth-server/internal/identity"
+	"auth-server/internal/partners"
 	"auth-server/internal/roles"
 )
 
@@ -93,6 +94,13 @@ type Deps struct {
 	AppURLs map[string]string
 	// TrustProxy reads the client IP from X-Forwarded-For.
 	TrustProxy bool
+	// Partners is partner sign-in, nil unless AUTH_PARTNERS=on; its routes then
+	// answer 404 and its grant unsupported_grant_type.
+	Partners *partners.Store
+	// PartnerClient is the guarded client partner adapters call through.
+	PartnerClient *partners.Client
+	// FakeOIDC, in dev mode only, is a fake OIDC provider served at /dev/fake-oidc/.
+	FakeOIDC http.Handler
 }
 
 // Server serves the API.
@@ -106,6 +114,17 @@ func New(deps Deps) *Server {
 }
 
 func (s *Server) routes() []route {
+	routes := s.mainRoutes()
+	if s.FakeOIDC != nil {
+		serve := func(w http.ResponseWriter, r *http.Request, _ identity.Principal) { s.FakeOIDC.ServeHTTP(w, r) }
+		routes = append(routes,
+			route{"GET", "/dev/fake-oidc/", accessPublic, serve},
+			route{"POST", "/dev/fake-oidc/token", accessPublic, serve})
+	}
+	return routes
+}
+
+func (s *Server) mainRoutes() []route {
 	return []route{
 		{"GET", "/healthz", accessPublic, s.handleHealth},
 		{"GET", "/readyz", accessPublic, s.handleReady},
@@ -124,6 +143,11 @@ func (s *Server) routes() []route {
 		{"POST", "/v1/wechat/signin", accessPublic, s.handleWeChatSignIn},
 		{"POST", "/v1/wechat/refresh", accessPublic, s.handleWeChatRefresh},
 		{"POST", "/v1/wechat/signout", accessPublic, s.handleWeChatSignOut},
+		// A partner's page posts here from its own origin, so these can't be
+		// same-origin pages; each checks its partner's proof itself.
+		{"GET", "/v1/partners/{pid}/launch", accessPublic, s.handlePartnerLaunch},
+		{"POST", "/v1/partners/{pid}/launch", accessPublic, s.handlePartnerLaunch},
+		{"GET", "/v1/partners/{pid}/callback", accessPublic, s.handlePartnerCallback},
 
 		{"GET", "/v1/authorize", accessPage, s.handleAuthorize},
 		{"GET", "/v1/signin", accessPage, s.handleSignInPage},
@@ -174,6 +198,7 @@ func (s *Server) routes() []route {
 		{"PUT", "/v1/me/auto-apply", accessUser, s.handleSetMyAutoApply},
 		{"GET", "/v1/me/session", accessUser, s.handleSessionAlive},
 		{"GET", "/v1/me/permissions", accessUser, s.handleMyPermissions},
+		{"GET", "/v1/partner-adapters", accessUser, s.handlePartnerAdapters},
 		{"PATCH", "/v1/me", accessUser, s.handleUpdateMe},
 		{"POST", "/v1/logout", accessUser, s.handleLogout},
 
@@ -231,6 +256,14 @@ func (s *Server) routes() []route {
 		{"GET", "/v1/tenants/{id}/members/{user}/role-assignments", accessTenantAdmin, s.handleListAssignments},
 		{"POST", "/v1/tenants/{id}/members/{user}/role-assignments", accessTenantAdmin, s.handleAssignRole},
 		{"DELETE", "/v1/tenants/{id}/members/{user}/role-assignments/{assignment}", accessTenantAdmin, s.handleRevokeAssignment},
+		{"GET", "/v1/tenants/{id}/partners", accessTenantAdmin, s.handleListPartners},
+		{"POST", "/v1/tenants/{id}/partners", accessTenantAdmin, s.handleCreatePartner},
+		{"GET", "/v1/tenants/{id}/partners/{pid}", accessTenantAdmin, s.handleGetPartner},
+		{"PATCH", "/v1/tenants/{id}/partners/{pid}", accessTenantAdmin, s.handleUpdatePartner},
+		{"POST", "/v1/tenants/{id}/partners/{pid}/check", accessTenantAdmin, s.handleCheckPartner},
+		{"GET", "/v1/tenants/{id}/partners/{pid}/links", accessTenantAdmin, s.handleListPartnerLinks},
+		{"POST", "/v1/tenants/{id}/partners/{pid}/links", accessTenantAdmin, s.handleAddPartnerLink},
+		{"DELETE", "/v1/tenants/{id}/partners/{pid}/links/{subject}", accessTenantAdmin, s.handleRemovePartnerLink},
 	}
 }
 
@@ -359,7 +392,7 @@ func (s *Server) allowed(r *http.Request, a access, p identity.Principal) (bool,
 		return s.isPlatformAdmin(r, p)
 	case accessTenantAdmin:
 		tenantID := r.PathValue("id")
-		if p.TenantID == tenantID {
+		if p.TenantID == tenantID && (p.PartnerID == "" || p.PartnerTenant == tenantID) {
 			admin, err := s.Directory.IsTenantAdmin(r.Context(), p.UserID, tenantID)
 			if err != nil || admin {
 				return admin, err
@@ -376,6 +409,10 @@ func (s *Server) allowed(r *http.Request, a access, p identity.Principal) (bool,
 }
 
 func (s *Server) isPlatformAdmin(r *http.Request, p identity.Principal) (bool, error) {
+	// A partner can vouch for a person in its own tenant, never for platform rights.
+	if p.PartnerID != "" {
+		return false, nil
+	}
 	if !p.MFARecent && !s.DevMode && !s.WaivePlatformMFA {
 		return false, nil
 	}

@@ -40,7 +40,7 @@ Most of the init requirements stand; the cuts come from dropping general-platfor
 | --- | --- | --- |
 | Modular monolith, one deployment | Keep | Also applies inside the service: four code packages, not five modules |
 | Separate module-owned schemas | Simplify | One `auth` schema, so foreign keys can enforce tenant integrity. Ownership stays by code package |
-| Credentials, MFA and SSO | Simplify | Username, phone or email with a password and TOTP, owned by this service. Self-registration is added, with no verification. SSO and `issuer + subject` links are removed, because no external issuers exist |
+| Credentials, MFA and SSO | Simplify | Username, phone or email with a password and TOTP, owned by this service. Self-registration is added, with no verification. SSO is removed. The one outside issuer is a partner a tenant names, linked by `partner + subject` (see "Partner sign-in") |
 | OAuth/OIDC clients | Simplify | Static config, not a database table or admin screen |
 | Code flow with PKCE | Keep | Used by the Mac client and any web backend. The mobile app uses a direct login API instead |
 | Access and refresh tokens | Simplify | 5-minute access JWT with one platform audience, not one per service. The session row is the refresh credential |
@@ -87,7 +87,7 @@ The goal is an auth service one engineer can run, with a small enough surface to
 **Non-goals**
 
 - Third-party OAuth clients, consent screens, dynamic client registration and a public OIDC provider.
-- Social login, SAML and enterprise SSO.
+- Social login, SAML and enterprise SSO. Partner sign-in is the exception: a tenant may trust a partner app that has already signed its people in (see "Partner sign-in"), but there is still no sign-in button for an outside provider.
 - Record-level authorization, which stays in business modules.
 - A service mesh or mTLS rollout. Token checks do not depend on one.
 
@@ -394,6 +394,36 @@ Where it stands:
 | 2. Property adoption and Workbench's Roles page | Built: Roles page in Workbench, `property:*` checks with assignment-bound scopes in `t10-property` (since Nov 28 in its own project, outside the workspace). `t10-collab` also reads `work:admin` |
 | 3. Knowledge adoption: `knowledge:entry.*` with base scopes bound to assignments | Not started |
 | 4. Other modules, each migrated deliberately | Not started |
+
+### Partner sign-in
+
+With `AUTH_PARTNERS=on`, a tenant admin can register a partner: another app that has already signed someone in and hands them to t10, from a browser or from its backend, with no t10 sign-in page. Partners authenticate people in many ways, so the design splits the work in two:
+
+```text
+launch / callback / grant ──► adapter (signed_link, oidc, …)  ──► raw claims
+                                 the only protocol-specific code
+raw claims ──► claim map ──► Identity {subject, email, name, phone, amr}
+Identity ──► core (identity.PartnerSignIn): replay guard, link or new user,
+             membership and second-factor checks, session, audit
+```
+
+- **An adapter** (`internal/partners`) knows one protocol. It describes its settings (types, which are secret, `en`/`zh` labels) for the admin API and Workbench's form, validates them, checks a configuration, and verifies a proof into raw claims and a replay key. An adapter that sends the browser to the partner first, such as `oidc`, also implements `Starter`.
+- **The claim map** reads the identity from raw claims by dotted paths, starting from the adapter's defaults, so most partner quirks are configuration.
+- **The core** is the same for every adapter. A subject is linked to one account per partner (`auth.partner_links`), never matched by email. A new subject gets an account only under the partner's `create` rule and its `allow` rules; under `linked_only`, an admin links them or they bring an invitation naming the partner. Proofs are single-use through `auth.partner_proofs`. Refusals are audited with their reason, up to 120 a minute per partner; the caller learns only the class.
+- **Partner sessions** carry `partner_link_id`. They stay in the partner's tenant, also in apps they open; they never carry platform rights; they end when the link is removed or the partner disabled. Tokens add `pid` and `amr`. A factor the partner vouches for meets a tenant's `require_mfa` only when the partner `vouches_mfa`, and never counts as t10's own recent factor.
+- **Outbound calls** go only through a guarded client: `https`, public addresses checked at dial time, 5 seconds, no redirects, 64 KB. Failures answer `503 partner_unavailable`. Secrets are sealed with `AUTH_TOTP_KEY` and never answered.
+
+Adapters built: `signed_link` (HMAC, RSA or ECDSA over sorted parameters, with a timestamp and a single-use nonce; a value holding `&` is refused, since it could be re-split) and `oidc` (code flow with PKCE, `state` bound to the browser by a cookie and a `nonce`; a backend sends an ID token issued to t10's client ID, no older than `max_age`, single-use by `jti` or hash). Planned: `jwt`, `userinfo`, `introspect` and `code`.
+
+A signed link, like any partner-initiated sign-in, can be sent to someone else by a person holding a valid one: the receiver is signed in as the sender. The launch signs out anyone already signed in on that browser. Partners should launch only from the person's own action.
+
+**Adding an adapter:**
+1. Add a package under `internal/partners/` implementing `partners.Adapter` (and `partners.Starter` if it starts at the partner), calling partners only through `Env.Client`.
+2. Add it to `builtin.Registry`.
+3. Add its fake partner to `builtin_test.go`; the shared checks in `adaptertest` then run against it (replay key, expiry, another partner's proof, no subject, partner down, the guarded client). CI fails for an adapter without one.
+4. Add its scenarios as tests and its row to `api.md`.
+
+For local trials, `AUTH_FAKE_OIDC=on` (dev mode only) serves a fake OIDC provider at `/dev/fake-oidc`, client `t10-dev`, secret `fake-oidc-secret`, that signs in whoever `login_hint` names.
 
 ### Data model
 

@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	qrcode "github.com/skip2/go-qrcode"
@@ -372,7 +371,10 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request, _ ident
 		return
 	}
 	tenant := ""
-	if client.Tenant == identity.TenantRequired {
+	if p.PartnerID != "" && client.Tenant != identity.TenantNone {
+		// A partner signed this browser in to its own tenant: there's nothing to pick.
+		tenant = p.PartnerTenant
+	} else if client.Tenant == identity.TenantRequired {
 		tenants, err := s.Directory.ListUserTenants(r.Context(), p.UserID)
 		if err != nil {
 			writeInternal(w, r, err)
@@ -589,7 +591,7 @@ func (s *Server) startBrowserSession(w http.ResponseWriter, r *http.Request, use
 		writeInternal(w, r, err)
 		return false
 	}
-	s.setSessionCookie(w, cookie, int((7 * 24 * time.Hour).Seconds()))
+	s.setSessionCookie(w, cookie, int(browserCookieAge.Seconds()))
 	return true
 }
 

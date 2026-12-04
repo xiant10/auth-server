@@ -123,6 +123,8 @@ Configuration is parsed in [`internal/config/config.go`](../internal/config/conf
 | `AUTH_DEFAULT_REGION` | No | `CN` | Default ISO 3166-1 alpha-2 region for parsing phone numbers without country code. |
 | `AUTH_TRUST_PROXY` | No | `false` | When `true`, takes client IP from the rightmost `X-Forwarded-For` entry added by an ingress reverse proxy. |
 | `AUTH_SUPPORT_EMAIL` | No | unset | An email address the sign-in page shows under the links, as "Need help? Write to …". Unset, the page shows none |
+| `AUTH_PARTNERS` | No | unset | `on` lets tenants trust partners that have already signed people in (see `api.md`, "Partner sign-in"). Unset or `off`, its routes answer `404`. Partner secrets are sealed with `AUTH_TOTP_KEY` |
+| `AUTH_FAKE_OIDC` | No | unset | `on`, in dev mode only, serves a fake OIDC provider at `/dev/fake-oidc` (client `t10-dev`, secret `fake-oidc-secret`) that signs in whoever `login_hint` names, to register as an `oidc` partner. Refused outside dev mode |
 | `AUTH_WAIVE_PLATFORM_MFA` | No | unset | `demo` lets a platform or tenant admin act without a second factor, as dev mode does, and changes nothing else. For a demo whose admin has no authenticator: anyone with that password has every tenant and user. Any other value is refused. It logs a warning at startup. Never set it in production |
 | `AUTH_CONSOLE_URL` | No | - | Base URL for `t10-console` (platform admin redirection). |
 | `AUTH_WORKBENCH_URL` | No | - | Base URL for `workbench` (tenant admin redirection). |

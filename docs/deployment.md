@@ -14,6 +14,7 @@ t10 auth runs from one image in both environments, and the difference is only in
 | --- | --- | --- |
 | Tool | Docker Compose, `compose.yml` | Kubernetes with Kustomize, `deploy/k8s/` |
 | Mode | `AUTH_DEV_MODE=true`, seeded users, open registration | `AUTH_DEV_MODE=false`, registration by invitation |
+| Partner sign-in | `AUTH_PARTNERS=on` to try it; `AUTH_FAKE_OIDC=on` adds a fake OIDC provider | Unset (off) until a tenant has a partner; `AUTH_FAKE_OIDC` is refused |
 | Postgres | A container | Managed, outside the cluster |
 | Replicas | 1 | 2 |
 | TLS and public access | None, on `localhost:8081` | At the ingress |

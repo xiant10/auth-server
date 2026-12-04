@@ -140,3 +140,25 @@ func TestLoad_SupportEmail(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_Partners(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "off": false, "on": true} {
+		cfg, err := Load(env(map[string]string{"AUTH_PARTNERS": value}))
+		if err != nil || cfg.Partners != want {
+			t.Errorf("AUTH_PARTNERS=%q: %v, %v", value, cfg.Partners, err)
+		}
+	}
+	if _, err := Load(env(map[string]string{"AUTH_PARTNERS": "yes"})); err == nil {
+		t.Error("AUTH_PARTNERS=yes accepted")
+	}
+}
+
+func TestLoad_FakeOIDCNeedsDevMode(t *testing.T) {
+	if _, err := Load(env(map[string]string{"AUTH_FAKE_OIDC": "on", "AUTH_DEV_MODE": "false"})); err == nil {
+		t.Fatal("AUTH_FAKE_OIDC=on outside dev mode was accepted")
+	}
+	cfg, err := Load(env(map[string]string{"AUTH_FAKE_OIDC": "on", "AUTH_DEV_MODE": "true", "AUTH_PUBLIC_URL": "http://localhost:8081"}))
+	if err != nil || !cfg.FakeOIDC {
+		t.Fatalf("dev mode: %v, %v", cfg.FakeOIDC, err)
+	}
+}

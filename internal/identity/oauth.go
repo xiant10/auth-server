@@ -66,6 +66,11 @@ type Tokens struct {
 }
 
 func (s *Service) authenticateClient(id, secret string) (Client, error) {
+	// A partner backend's session: its refresh token is the credential, and the
+	// session must have come from that partner, which Refresh checks.
+	if strings.HasPrefix(id, partnerClientPrefix) {
+		return partnerClient(id), nil
+	}
 	client, ok := s.Client(id)
 	if !ok || !client.checkSecret(secret) {
 		return Client{}, ErrInvalidClient
@@ -130,13 +135,34 @@ func (s *Service) RedeemCode(ctx context.Context, r Redemption) (Tokens, error) 
 		if picked != nil {
 			requested = *picked
 		}
-		tenantID, err := s.clientTenant(ctx, tx, client, userID, requested, mfaAt != nil)
+		// A browser a partner signed in stays in that partner's tenant, in every
+		// app it opens, and keeps the partner's link so it ends with it.
+		sp, err := loadSessionPartner(ctx, tx, browserSession)
+		if err != nil {
+			return err
+		}
+		mfa := mfaAt != nil
+		if sp != nil {
+			if !sp.live {
+				return ErrInvalidGrant
+			}
+			requested, mfa = sp.tenantID, mfa || sp.mfa
+		}
+		tenantID, err := s.clientTenant(ctx, tx, client, userID, requested, mfa)
 		if err != nil {
 			return err
 		}
 		sessionID, refresh, err := insertClientSession(ctx, tx, client, userID, tenantID, mfaAt)
 		if err != nil {
 			return err
+		}
+		if sp != nil {
+			_, err := tx.Exec(ctx,
+				`UPDATE auth.sessions SET partner_link_id = b.partner_link_id, partner_mfa = b.partner_mfa
+				 FROM auth.sessions b WHERE auth.sessions.id = $1 AND b.id = $2`, sessionID, browserSession)
+			if err != nil {
+				return fmt.Errorf("carry partner link: %w", err)
+			}
 		}
 		if _, err := tx.Exec(ctx, "UPDATE auth.auth_codes SET used_at = now(), issued_session_id = $2 WHERE code_hash = $1",
 			hashSecret(r.Code), sessionID); err != nil {
@@ -145,7 +171,7 @@ func (s *Service) RedeemCode(ctx context.Context, r Redemption) (Tokens, error) 
 		if _, err := tx.Exec(ctx, "UPDATE auth.sessions SET browser_session_id = $2 WHERE id = $1", sessionID, browserSession); err != nil {
 			return fmt.Errorf("link browser session: %w", err)
 		}
-		access, expiresAt, err := s.issuer.MintAccess(userID, tenantID, sessionID)
+		access, expiresAt, err := s.mint(userID, tenantID, sessionID, sp)
 		if err != nil {
 			return err
 		}
@@ -310,7 +336,24 @@ func (s *Service) Refresh(ctx context.Context, r Refreshing) (Tokens, error) {
 		if requested == "" && row.tenantID != nil {
 			requested = *row.tenantID
 		}
-		tenantID, err := s.clientTenant(ctx, tx, client, row.userID, requested, row.mfaAt != nil)
+		// A partner's session lives while its link and partner do, in its
+		// partner's tenant only. A partner client's session must be a partner's.
+		sp, err := loadSessionPartner(ctx, tx, sessionID)
+		if err != nil {
+			return err
+		}
+		mfa := row.mfaAt != nil
+		switch {
+		case sp == nil && strings.HasPrefix(client.ID, partnerClientPrefix):
+			return ErrInvalidGrant
+		case sp != nil && (!sp.live || client.ID != row.clientID):
+			return ErrInvalidGrant
+		case sp != nil && requested != "" && requested != sp.tenantID:
+			return ErrPartnerTenant
+		case sp != nil:
+			requested, mfa = sp.tenantID, mfa || sp.mfa
+		}
+		tenantID, err := s.clientTenant(ctx, tx, client, row.userID, requested, mfa)
 		if err != nil {
 			return err
 		}
@@ -342,7 +385,7 @@ func (s *Service) Refresh(ctx context.Context, r Refreshing) (Tokens, error) {
 		if err := agents.RenewStanding(ctx, tx, row.userID); err != nil {
 			return err
 		}
-		access, expires, err := s.issuer.MintAccess(row.userID, tenantID, sessionID)
+		access, expires, err := s.mint(row.userID, tenantID, sessionID, sp)
 		if err != nil {
 			return err
 		}

@@ -27,6 +27,18 @@ func (i *Issuer) VerifyBrowserLogout(raw string) (*Claims, error) {
 
 // EndBrowser ends a browser sign-in and every web app's session started from it,
 // given any one of those sessions. Native apps have their own sign-in, so they stay.
+// WebClients are the confidential clients: web apps a browser signs in to.
+func (s *Service) WebClients() []Client {
+	var out []Client
+	for _, c := range s.clients {
+		if c.Type == ClientConfidential {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// EndBrowser ends a browser's sign-in and the web apps started from it.
 func (s *Service) EndBrowser(ctx context.Context, userID, sessionID string) error {
 	web := make([]string, 0, len(s.clients))
 	for id, client := range s.clients {

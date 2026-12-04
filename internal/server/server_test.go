@@ -63,6 +63,11 @@ func TestPublicRoutesAreTheExpectedOnes(t *testing.T) {
 		"POST /v1/wechat/refresh": true,
 
 		"POST /v1/wechat/signout": true,
+
+		// A partner's page posts from its own origin; each checks the partner's proof.
+		"GET /v1/partners/{pid}/launch":   true,
+		"POST /v1/partners/{pid}/launch":  true,
+		"GET /v1/partners/{pid}/callback": true,
 	}
 	for _, rt := range New(Deps{}).routes() {
 		key := rt.method + " " + rt.pattern

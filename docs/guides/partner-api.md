@@ -8,7 +8,7 @@ summary: "How a partner app hands people it has already signed in to t10: signed
 
 # Partner API
 
-Your app has already signed someone in, and you want to send them to t10 without a second password. A tenant admin registers your app as a partner in their workspace, in Workbench under Administration, 合作伙伴登录. They choose how you prove who the person is: the adapter. This guide covers the two offered now: `signed_link`, for any system that can sign a link, and `oidc`, for an app that is an OpenID Connect provider.
+Your app has already signed someone in, and you want to send them to t10 without a second password. A tenant admin registers your app as a partner in their workspace ([`partner-setup.md`](partner-setup.md)). They choose how you prove who the person is: the adapter. This guide covers the two offered now: `signed_link`, for any system that can sign a link, and `oidc`, for an app that is an OpenID Connect provider.
 
 From the admin you get:
 - the partner ID, `prt_…`

@@ -251,10 +251,18 @@ func (s *Service) denyPartner(ctx context.Context, p partners.Partner, subject s
 		slog.InfoContext(ctx, "partner sign-in for an unknown partner", "reason", reason)
 		return
 	}
+	// Operators see refusals in the log too, since they don't read tenants'
+	// audit logs. A partner that can't be reached is a warning, with what
+	// failed; the subject isn't logged.
+	if reason == partners.ReasonUnavailable {
+		slog.WarnContext(ctx, "partner unreachable", "partner_id", p.ID, "tenant_id", p.TenantID, "cause", cause.Error())
+	} else {
+		slog.InfoContext(ctx, "partner sign-in refused", "partner_id", p.ID, "tenant_id", p.TenantID, "reason", reason)
+	}
 	// Refusals are audited up to a ceiling a minute, so a flood of bad proofs
 	// can't fill the tenant's audit log.
 	if s.allow(ctx, "partner-denied:"+p.ID, Limit{Max: partnerDenialsAuditedPerMinute, Window: time.Minute}) != nil {
-		slog.WarnContext(ctx, "partner refusals over the audit ceiling", "partner", p.ID, "reason", reason)
+		slog.WarnContext(ctx, "partner refusals over the audit ceiling", "partner_id", p.ID, "tenant_id", p.TenantID, "reason", reason)
 		return
 	}
 	scope := audit.ScopeTenant(p.TenantID)

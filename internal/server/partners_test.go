@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -600,4 +601,82 @@ func TestTheFakeProviderIsServedOnlyWhenSet(t *testing.T) {
 	if !has(New(Deps{FakeOIDC: fakeop.New("c", "s")})) {
 		t.Fatal("the fake provider isn't served when set")
 	}
+}
+
+// Operators don't read tenants' audit logs, so refusals reach the log too:
+// the partner, the tenant and the reason, never the subject; a partner that
+// can't be reached is a warning saying what failed.
+func TestPartnerRefusalsReachTheLog(t *testing.T) {
+	var logs syncBuffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(previous)
+
+	h := newHarness(t, true)
+	h.withPartners()
+	h.tenant("ten_acme")
+	admin := h.partnerAdmin("ten_acme")
+	pid := h.signedLinkPartner(admin, "ten_acme", map[string]any{"new_users": "create"})
+	proof := link(t, "k-secret-subject", nil)
+	h.partnerGrant(pid, proof)
+	if status, _ := h.partnerGrant(pid, proof); status != http.StatusBadRequest {
+		t.Fatalf("replay: %d", status)
+	}
+	line := lineWith(logs.String(), "partner sign-in refused")
+	for _, want := range []string{"partner_id=" + pid, "tenant_id=ten_acme", "reason=replayed"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("refusal line %q lacks %q", line, want)
+		}
+	}
+	if strings.Contains(logs.String(), "k-secret-subject") {
+		t.Errorf("the log names the subject: %s", logs.String())
+	}
+
+	op := fakeop.New("t10-client", "fake-oidc-secret")
+	srv := httptest.NewServer(op)
+	op.SetIssuer(srv.URL)
+	status, out := h.do("POST", "/v1/tenants/ten_acme/partners", admin, map[string]any{
+		"name": "Gone OP", "adapter": oidc.Kind,
+		"settings": map[string]string{"issuer": srv.URL, "client_id": "t10-client"},
+		"secrets":  map[string]string{"client_secret": "fake-oidc-secret"},
+	})
+	h.wantStatus(status, out, http.StatusCreated)
+	srv.Close()
+	gone := out["id"].(string)
+	if status, _, _ := h.browser().get("/v1/partners/" + gone + "/launch"); status != http.StatusServiceUnavailable {
+		t.Fatalf("launch at a provider that's down: %d", status)
+	}
+	line = lineWith(logs.String(), "partner unreachable")
+	for _, want := range []string{"level=WARN", "partner_id=" + gone, "tenant_id=ten_acme", "cause="} {
+		if !strings.Contains(line, want) {
+			t.Errorf("unreachable line %q lacks %q", line, want)
+		}
+	}
+}
+
+func lineWith(logs, msg string) string {
+	for _, line := range strings.Split(logs, "\n") {
+		if strings.Contains(line, msg) {
+			return line
+		}
+	}
+	return ""
+}
+
+// syncBuffer is a log sink the server's goroutines can write to while a test reads it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

@@ -39,8 +39,8 @@ type Keys struct {
 type keySet struct {
 	mu      sync.Mutex
 	keys    map[string]publicKey // by kid; "" for a key with none
-	fetched time.Time                   // last good fetch
-	tried   time.Time                   // last attempt
+	fetched time.Time            // last good fetch
+	tried   time.Time            // last attempt
 }
 
 // NewKeys builds an empty cache.

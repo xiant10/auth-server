@@ -15,6 +15,7 @@ The flows have their own guides, which this page doesn't repeat:
 - [`service-api.md`](guides/service-api.md): service tokens, agent grants, token exchange, room admission, verifying a token, org reads and business roles.
 - [`mobile-api.md`](guides/mobile-api.md): device keys, request signing, and which call comes when in the mobile app and the WeChat mini-program.
 - [`partner-api.md`](guides/partner-api.md): a partner app handing people it signed in to t10, from the browser or its backend.
+- [`partner-setup.md`](guides/partner-setup.md): a tenant admin trusting a partner: registering it, who may get in, and refusal reasons.
 - [`sign-in-and-landing.md`](sign-in-and-landing.md): the hosted pages, the front door and the tenant picker.
 - [`openapi.yaml`](openapi.yaml): the machine-readable spec of the mobile and `/v1/me` routes.
 
@@ -236,7 +237,7 @@ Writing a partner or a link needs the caller's own second factor from the last 1
 
 ## Partner sign-in
 
-With `AUTH_PARTNERS=on`, a tenant can trust partners that have already signed people in. Each partner has an adapter, the one piece that knows how the partner proves who someone is. Everything after it is shared: the account linked to the partner's subject, or made under the partner's `new_users` rule (`create`, within `allow`, or `linked_only`), the tenant's second-factor rule, the session and the audit. A partner's session stays in the partner's tenant and never carries platform rights. [`partner-api.md`](guides/partner-api.md) is the guide for a partner's developers.
+With `AUTH_PARTNERS=on`, a tenant can trust partners that have already signed people in. Each partner has an adapter, the one piece that knows how the partner proves who someone is. Everything after it is shared: the account linked to the partner's subject, or made under the partner's `new_users` rule (`create`, within `allow`, or `linked_only`), the tenant's second-factor rule, the session and the audit. A partner's session stays in the partner's tenant and never carries platform rights. [`partner-api.md`](guides/partner-api.md) is the guide for a partner's developers, and [`partner-setup.md`](guides/partner-setup.md) for the tenant admin who registers one.
 
 | Method and path | Access | Does |
 | --- | --- | --- |
@@ -252,7 +253,7 @@ Adapters:
 | `oidc` | A browser goes to the provider with PKCE, `state` and `nonce`, and comes back to the callback with a code. A backend sends an ID token issued to t10's `client_id`, as `proof` | `issuer` (its discovery must name the same issuer), `client_id`, the secret `client_secret`, `scopes`, `token_auth` (`client_secret_basic` or `client_secret_post`), `max_age` for a backend's ID token (default 300, at most 900 seconds). Only asymmetric signatures |
 | `signed_link` | Parameters it signed, such as `uid=k-1001&ts=…&nonce=…&sign=…`, by redirect or as a backend's `proof` | `algorithm` (`hmac-sha256` with the secret `secret`, or `rsa-sha256`/`ecdsa-sha256` with `public_key`; MD5 and SHA-1 are refused), parameter names, `signed_params`, `encoding`, `max_age` (at most 900 seconds) |
 
-A refused hand-over answers only its class; the tenant's audit log has `partner.signin` with the reason.
+A refused hand-over answers only its class; the tenant's audit log has `partner.signin` with the reason, and auth-server logs `partner sign-in refused` (or the warning `partner unreachable`, with its cause) with `partner_id`, `tenant_id` and `reason`, never the subject.
 
 ## Platform administration
 

@@ -10,8 +10,9 @@ workloads:
     depends_on: [postgres]
     profiles: [light, standard, full]
     settings: [AUTH_PUBLIC_URL, AUTH_DEV_MODE, AUTH_TRUST_PROXY, AUTH_CONSOLE_URL, AUTH_WORKBENCH_URL, AUTH_CLIENTS_FILE,
-      AUTH_SIGNING_KEY_CURRENT, AUTH_TOTP_KEY, AUTH_TOOL_GATEWAY, DATABASE_URL, LIVEKIT_URL, LIVEKIT_API_KEY]
-    playbooks: [sign-in-failed]
+      AUTH_SIGNING_KEY_CURRENT, AUTH_TOTP_KEY, AUTH_TOOL_GATEWAY, AUTH_PARTNERS, AUTH_FAKE_OIDC, DATABASE_URL, LIVEKIT_URL, LIVEKIT_API_KEY]
+    playbooks: [sign-in-failed, partner-sign-in-failed]
     notes:
       - Every other service fetches its JWKS and asks GET /v1/me/access, so when it's down, sign-in and every admin check fail everywhere.
       - "Its tokens last 5 minutes: a clock that drifts on a host makes tokens look expired or not yet valid."
+      - "Partner sign-in (AUTH_PARTNERS=on) calls out to partners' OIDC providers over https, 5 seconds at most, never to private addresses outside dev mode. Each refusal is logged as `partner sign-in refused` with partner_id, tenant_id and reason; a provider it can't reach is the warning `partner unreachable` with its cause. The tenant's audit log has the same as partner.signin."

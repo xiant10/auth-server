@@ -266,7 +266,13 @@ func (s *Server) handleGetTenant(w http.ResponseWriter, r *http.Request, _ ident
 		writeDirectoryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, tenant)
+	// DefaultApp is the deployment's start app, so a screen can name what "the
+	// default" means without a setting of its own.
+	writeJSON(w, http.StatusOK, struct {
+		directory.Tenant
+		DefaultApp string     `json:"default_app"`
+		StartApps  []startApp `json:"start_apps"`
+	}{tenant, s.defaultStart(), s.startApps()})
 }
 
 func (s *Server) handleSetTenantStatus(status string) handlerFunc {
@@ -332,21 +338,35 @@ func (s *Server) handleUpdateMember(w http.ResponseWriter, r *http.Request, p id
 func (s *Server) handleUpdateTenant(w http.ResponseWriter, r *http.Request, p identity.Principal) {
 	var req struct {
 		RequireMFA *bool `json:"require_mfa"`
+		// StartApp is where members start after signing in, unless they chose.
+		StartApp *string `json:"start_app"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.RequireMFA == nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "require_mfa is required")
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.RequireMFA == nil && req.StartApp == nil) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "require_mfa or start_app is required")
+		return
+	}
+	if req.StartApp != nil && !s.validStartApp(*req.StartApp) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "start_app is workbench, a module with an app, or empty")
 		return
 	}
 	// Requiring a factor the caller didn't sign in with would refuse their next
 	// token, so they'd lock themselves out of this setting.
-	if *req.RequireMFA && !p.MFA {
+	if req.RequireMFA != nil && *req.RequireMFA && !p.MFA {
 		writeError(w, http.StatusConflict, "mfa_needed", "sign in with an authenticator before requiring one")
 		return
 	}
 	id := r.PathValue("id")
-	if err := s.Directory.SetRequireMFA(r.Context(), audit.ActorUser(p.UserID), id, *req.RequireMFA); err != nil {
-		writeDirectoryError(w, r, err)
-		return
+	if req.RequireMFA != nil {
+		if err := s.Directory.SetRequireMFA(r.Context(), audit.ActorUser(p.UserID), id, *req.RequireMFA); err != nil {
+			writeDirectoryError(w, r, err)
+			return
+		}
+	}
+	if req.StartApp != nil {
+		if err := s.Directory.SetStartApp(r.Context(), audit.ActorUser(p.UserID), id, *req.StartApp); err != nil {
+			writeDirectoryError(w, r, err)
+			return
+		}
 	}
 	s.handleGetTenant(w, r, p)
 }

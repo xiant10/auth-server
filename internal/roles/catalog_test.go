@@ -141,3 +141,19 @@ func TestCatalogAgentToolsMustBeComplete(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestValidStartApp(t *testing.T) {
+	perm := []Permission{{Key: "deals:read", Description: "See", Lifecycle: LifecycleActive}}
+	c, err := NewCatalog([]Module{
+		{ID: "deals", Prefix: "deals", Version: 1, Permissions: perm, App: &App{Path: "deals", Label: "Deals", LabelZH: "交易"}},
+		{ID: "notes", Prefix: "notes", Version: 1, Permissions: []Permission{{Key: "notes:read", Description: "See", Lifecycle: LifecycleActive}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{"": true, "workbench": true, "deals": true, "notes": false, "nope": false} {
+		if got := c.ValidStartApp(id); got != want {
+			t.Errorf("ValidStartApp(%q) = %v, want %v", id, got, want)
+		}
+	}
+}

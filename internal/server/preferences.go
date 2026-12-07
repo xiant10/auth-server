@@ -25,11 +25,26 @@ func (s *Server) handleMyPreferences(w http.ResponseWriter, r *http.Request, p i
 }
 
 func (s *Server) handleSetMyPreferences(w http.ResponseWriter, r *http.Request, p identity.Principal) {
-	var change identity.Preferences
+	var change struct {
+		identity.Preferences
+		// StartApp is a pointer so that empty clears the choice, which the
+		// other fields read as "keep".
+		StartApp *string `json:"start_app"`
+	}
 	if !decodeJSON(w, r, &change) {
 		return
 	}
-	prefs, err := s.Identity.SetPreferences(r.Context(), p.UserID, change)
+	if change.StartApp != nil {
+		if !s.validStartApp(*change.StartApp) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "start_app is workbench, a module with an app, or empty")
+			return
+		}
+		if err := s.Identity.SetStartApp(r.Context(), p.UserID, *change.StartApp); err != nil {
+			writeInternal(w, r, err)
+			return
+		}
+	}
+	prefs, err := s.Identity.SetPreferences(r.Context(), p.UserID, change.Preferences)
 	if errors.Is(err, identity.ErrLanguageNotOffered) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "this deployment offers only "+strings.Join(s.Identity.Languages(), ", "))
 		return

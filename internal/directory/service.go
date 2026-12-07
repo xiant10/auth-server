@@ -51,8 +51,11 @@ type Tenant struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
 	// RequireMFA is the tenant's MFA policy.
-	RequireMFA bool      `json:"require_mfa"`
-	CreatedAt  time.Time `json:"created_at"`
+	RequireMFA bool `json:"require_mfa"`
+	// StartApp is where its members start after signing in, unless they chose:
+	// a module with an app, "workbench", or empty for the deployment's default.
+	StartApp  string    `json:"start_app"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Member is one membership row.
@@ -255,7 +258,7 @@ func (s *Service) Create(ctx context.Context, actor, id, name string) (Tenant, e
 func (s *Service) GetTenant(ctx context.Context, id string) (Tenant, error) {
 	t := Tenant{ID: id}
 	err := s.pool.QueryRow(ctx,
-		"SELECT name, status, require_mfa, created_at FROM auth.tenants WHERE id = $1", id).Scan(&t.Name, &t.Status, &t.RequireMFA, &t.CreatedAt)
+		"SELECT name, status, require_mfa, start_app, created_at FROM auth.tenants WHERE id = $1", id).Scan(&t.Name, &t.Status, &t.RequireMFA, &t.StartApp, &t.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Tenant{}, ErrNotFound
 	}
@@ -274,7 +277,7 @@ type TenantSummary struct {
 // ListTenants returns up to limit tenants whose name or ID contains search.
 func (s *Service) ListTenants(ctx context.Context, search string, limit int) ([]TenantSummary, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT t.id, t.name, t.status, t.require_mfa, t.created_at,
+		`SELECT t.id, t.name, t.status, t.require_mfa, t.start_app, t.created_at,
 		        (SELECT count(*) FROM auth.memberships m WHERE m.tenant_id = t.id AND m.status = 'active')
 		 FROM auth.tenants t
 		 WHERE position(lower($1) IN lower(t.name)) > 0 OR position(lower($1) IN t.id) > 0
@@ -284,7 +287,7 @@ func (s *Service) ListTenants(ctx context.Context, search string, limit int) ([]
 	}
 	tenants, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (TenantSummary, error) {
 		var t TenantSummary
-		err := row.Scan(&t.ID, &t.Name, &t.Status, &t.RequireMFA, &t.CreatedAt, &t.Members)
+		err := row.Scan(&t.ID, &t.Name, &t.Status, &t.RequireMFA, &t.StartApp, &t.CreatedAt, &t.Members)
 		return t, err
 	})
 	if err != nil {
@@ -486,12 +489,14 @@ type UserTenant struct {
 	Role string `json:"role"`
 	// RequireMFA is for the tenant picker, which says so before someone picks it.
 	RequireMFA bool `json:"-"`
+	// StartApp is the tenant's start app, for working out where someone starts.
+	StartApp string `json:"-"`
 }
 
 // ListUserTenants returns the tenants a user can select.
 func (s *Service) ListUserTenants(ctx context.Context, userID string) ([]UserTenant, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT t.id, t.name, m.role, t.require_mfa FROM auth.memberships m
+		`SELECT t.id, t.name, m.role, t.require_mfa, t.start_app FROM auth.memberships m
 		 JOIN auth.tenants t ON t.id = m.tenant_id
 		 WHERE m.user_id = $1 AND m.status = 'active' AND t.status = 'active'
 		 ORDER BY t.name, t.id`, userID)
@@ -542,6 +547,28 @@ func (s *Service) SetRequireMFA(ctx context.Context, actor, tenantID string, req
 		return audit.Write(ctx, tx, audit.Entry{
 			Actor: actor, Scope: audit.ScopeTenant(tenantID), Action: "tenant.require_mfa", Target: tenantID,
 			Outcome: audit.Success, Detail: map[string]any{"required": required},
+		})
+	})
+}
+
+// SetStartApp sets where a tenant's members start after signing in. The caller
+// checks the value against the catalog, which this package doesn't know.
+func (s *Service) SetStartApp(ctx context.Context, actor, tenantID, app string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var old string
+		err := tx.QueryRow(ctx, "SELECT start_app FROM auth.tenants WHERE id = $1 FOR UPDATE", tenantID).Scan(&old)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return translate(err, "read tenant")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE auth.tenants SET start_app = $2 WHERE id = $1", tenantID, app); err != nil {
+			return translate(err, "update tenant")
+		}
+		return audit.Write(ctx, tx, audit.Entry{
+			Actor: actor, Scope: audit.ScopeTenant(tenantID), Action: "tenant.start_app_changed", Target: tenantID,
+			Outcome: audit.Success, Detail: map[string]any{"from": old, "to": app},
 		})
 	})
 }

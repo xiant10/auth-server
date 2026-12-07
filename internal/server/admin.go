@@ -70,6 +70,8 @@ type homeTenant struct {
 	// Apps are the modules this person can use in this tenant that offer themselves
 	// as a place. The labels come in both languages, because workbench keeps its own.
 	Apps []homeApp `json:"apps"`
+	// Start is where this person starts in this tenant after signing in.
+	Start homeStart `json:"start"`
 }
 
 type homeApp struct {
@@ -100,13 +102,19 @@ func (s *Server) homesOf(r *http.Request, p identity.Principal) (homes, error) {
 		return homes{}, err
 	}
 	if s.WorkbenchURL != "" && len(tenants) > 0 {
+		own, err := s.Identity.StartApp(r.Context(), p.UserID)
+		if err != nil {
+			return homes{}, err
+		}
 		found.Workbench = &homeWorkbench{Tenants: make([]homeTenant, 0, len(tenants))}
 		for _, t := range tenants {
 			apps, err := s.appsIn(r, t.ID, p.UserID, t.Role == directory.RoleAdmin)
 			if err != nil {
 				return homes{}, err
 			}
-			found.Workbench.Tenants = append(found.Workbench.Tenants, homeTenant{ID: t.ID, Name: t.Name, Role: t.Role, URL: s.tenantURL(t.ID), Apps: apps})
+			home := homeTenant{ID: t.ID, Name: t.Name, Role: t.Role, URL: s.tenantURL(t.ID), Apps: apps}
+			home.Start = startIn(home.URL, apps, own, t.StartApp, s.DefaultApp)
+			found.Workbench.Tenants = append(found.Workbench.Tenants, home)
 		}
 	}
 	return found, nil
@@ -147,8 +155,10 @@ func (s *Server) handleMyHomes(w http.ResponseWriter, r *http.Request, p identit
 	writeJSON(w, http.StatusOK, found)
 }
 
-// handleFrontDoor is where sign-in goes when nobody asked for anywhere else. One
-// place goes straight there. An app opened directly never comes through here.
+// handleFrontDoor is where sign-in goes when nobody asked for anywhere else. It
+// settles a tenant (the browser's remembered one, else the only one) and goes to
+// the person's start place there. The chooser shows when nothing settles, or when
+// asked for with ?choose=1. An app opened directly never comes through here.
 func (s *Server) handleFrontDoor(w http.ResponseWriter, r *http.Request, p identity.Principal) {
 	// A deployment with no apps to send anyone to, such as a harness tested alone.
 	if s.WorkbenchURL == "" && s.ConsoleURL == "" {
@@ -164,10 +174,15 @@ func (s *Server) handleFrontDoor(w http.ResponseWriter, r *http.Request, p ident
 	if found.Workbench != nil {
 		tenants = found.Workbench.Tenants
 	}
+	choose := r.URL.Query().Get("choose") != ""
+	if !choose {
+		if t, ok := s.settledTenant(r, p, tenants); ok {
+			http.Redirect(w, r, t.Start.URL, http.StatusSeeOther)
+			return
+		}
+	}
 	switch {
-	case len(tenants) == 1 && found.Console == nil && len(tenants[0].Apps) == 0:
-		http.Redirect(w, r, tenants[0].URL, http.StatusSeeOther)
-	case len(tenants) == 0 && found.Console != nil:
+	case len(tenants) == 0 && found.Console != nil && !choose:
 		http.Redirect(w, r, found.Console.URL, http.StatusSeeOther)
 	case len(tenants) == 0:
 		render(w, r, http.StatusOK, "no_places", pageData{Title: "You're not in a tenant yet", Here: "/"})
@@ -179,6 +194,28 @@ func (s *Server) handleFrontDoor(w http.ResponseWriter, r *http.Request, p ident
 		}
 		render(w, r, http.StatusOK, "front_door", data)
 	}
+}
+
+// settledTenant is the tenant the front door goes to without asking: the one this
+// browser last opened, if the person can still use it, else their only one.
+func (s *Server) settledTenant(r *http.Request, p identity.Principal, tenants []homeTenant) (homeTenant, bool) {
+	if len(tenants) == 1 {
+		return tenants[0], true
+	}
+	if len(tenants) == 0 {
+		return homeTenant{}, false
+	}
+	mine, err := s.Directory.ListUserTenants(r.Context(), p.UserID)
+	if err != nil {
+		return homeTenant{}, false
+	}
+	last := lastTenant(r, mine, p.MFA)
+	for _, t := range tenants {
+		if t.ID == last {
+			return t, true
+		}
+	}
+	return homeTenant{}, false
 }
 
 func choicesFrom(tenants []homeTenant, lang string) []tenantChoice {

@@ -16,6 +16,9 @@ type Preferences struct {
 	// Greeting is how an agent greets them when they start a call: personal,
 	// simple or off. See agent-ti's docs/greeting.md.
 	Greeting string `json:"greeting,omitempty"`
+	// StartApp is where they start after signing in: a module with an app,
+	// "workbench", or empty for their workspace's default.
+	StartApp string `json:"start_app"`
 	// Languages are the ones the deployment offers, its default first. Read only.
 	Languages []string `json:"languages,omitempty"`
 }
@@ -48,7 +51,7 @@ func validPreferences(p Preferences) bool {
 // again gives it back.
 func (s *Service) GetPreferences(ctx context.Context, userID string) (Preferences, error) {
 	var p Preferences
-	err := s.pool.QueryRow(ctx, "SELECT language, theme, greeting FROM auth.users WHERE id = $1", userID).Scan(&p.Language, &p.Theme, &p.Greeting)
+	err := s.pool.QueryRow(ctx, "SELECT language, theme, greeting, start_app FROM auth.users WHERE id = $1", userID).Scan(&p.Language, &p.Theme, &p.Greeting, &p.StartApp)
 	if err != nil {
 		return Preferences{}, fmt.Errorf("read preferences: %w", err)
 	}
@@ -76,9 +79,27 @@ func (s *Service) SetPreferences(ctx context.Context, userID string, change Pref
 		    theme = CASE WHEN $3 = '' THEN theme ELSE $3 END,
 		    greeting = CASE WHEN $4 = '' THEN greeting ELSE $4 END
 		WHERE id = $1
-		RETURNING language, theme, greeting`, userID, change.Language, change.Theme, change.Greeting).Scan(&p.Language, &p.Theme, &p.Greeting)
+		RETURNING language, theme, greeting, start_app`, userID, change.Language, change.Theme, change.Greeting).Scan(&p.Language, &p.Theme, &p.Greeting, &p.StartApp)
 	if err != nil {
 		return Preferences{}, fmt.Errorf("update preferences: %w", err)
 	}
 	return s.offered(p), nil
+}
+
+// SetStartApp saves where a person starts after signing in; empty clears it. The
+// caller checks it against the catalog, which this package doesn't know.
+func (s *Service) SetStartApp(ctx context.Context, userID, app string) error {
+	if _, err := s.pool.Exec(ctx, "UPDATE auth.users SET start_app = $2 WHERE id = $1", userID, app); err != nil {
+		return fmt.Errorf("update start app: %w", err)
+	}
+	return nil
+}
+
+// StartApp reads a person's own start app, empty if they haven't chosen.
+func (s *Service) StartApp(ctx context.Context, userID string) (string, error) {
+	var app string
+	if err := s.pool.QueryRow(ctx, "SELECT start_app FROM auth.users WHERE id = $1", userID).Scan(&app); err != nil {
+		return "", fmt.Errorf("read start app: %w", err)
+	}
+	return app, nil
 }

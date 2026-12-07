@@ -55,6 +55,9 @@ type Config struct {
 	// AppURLs is AUTH_APP_URLS, module=url comma separated: modules with their own
 	// web app, for the landing page. Any other app link goes through workbench.
 	AppURLs map[string]string
+	// DefaultApp is AUTH_DEFAULT_APP, the module whose app people start in after
+	// signing in when neither they nor their tenant chose. Empty is Workbench.
+	DefaultApp string
 	// Languages is AUTH_LANGUAGES, comma separated, the default first: the only ones
 	// people can choose. Unset offers every language t10 has.
 	Languages []string
@@ -92,6 +95,7 @@ func Load(getenv func(string) string) (Config, error) {
 		ConsoleURL:        strings.TrimRight(getenv("AUTH_CONSOLE_URL"), "/"),
 		WorkbenchURL:      strings.TrimRight(getenv("AUTH_WORKBENCH_URL"), "/"),
 		AppURLs:           appURLs(getenv("AUTH_APP_URLS")),
+		DefaultApp:        strings.TrimSpace(getenv("AUTH_DEFAULT_APP")),
 		LiveKitURL:        getenv("LIVEKIT_URL"),
 		LiveKitAPIKey:     getenv("LIVEKIT_API_KEY"),
 		LiveKitAPISecret:  getenv("LIVEKIT_API_SECRET"),

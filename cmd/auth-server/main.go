@@ -162,6 +162,7 @@ func run() error {
 		ConsoleURL:       cfg.ConsoleURL,
 		WorkbenchURL:     cfg.WorkbenchURL,
 		AppURLs:          cfg.AppURLs,
+		DefaultApp:       defaultApp(cfg.DefaultApp, catalog),
 		TrustProxy:       cfg.TrustProxy,
 		Partners:         partnerStore,
 		PartnerClient:    partnerClient,
@@ -245,3 +246,16 @@ const (
 	fakeOIDCClient = "t10-dev"
 	fakeOIDCSecret = "fake-oidc-secret"
 )
+
+// defaultApp is AUTH_DEFAULT_APP if the catalog has an app for it. Otherwise it
+// warns and leaves it unset, so a typo never stops sign-in.
+func defaultApp(id string, catalog *roles.Catalog) string {
+	if id == roles.StartWorkbench {
+		return ""
+	}
+	if !catalog.ValidStartApp(id) {
+		slog.Warn("AUTH_DEFAULT_APP names no module with an app; people start in Workbench", "module", id)
+		return ""
+	}
+	return id
+}

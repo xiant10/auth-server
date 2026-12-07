@@ -460,7 +460,18 @@ button.quiet.danger:hover { background: var(--danger-soft); }
 <button name="theme" value="dark" aria-pressed="{{eq .Theme "dark"}}">{{t "Dark"}}</button>
 </form></div>
 </section>
-<section class="card" aria-labelledby="names">
+{{if .StartApps}}<section class="card" aria-labelledby="start-head">
+<h2 id="start-head">{{t "Where you start"}}</h2>
+<p class="hint">{{t "Where signing in takes you when you didn't open a page."}} <a href="/?choose=1">{{t "All places"}}</a></p>
+<div class="setting"><span class="setting-text">{{t "Start in"}}</span>
+<form class="frame-seg setting-side" method="post" action="/v1/account#profile" role="group" aria-label="{{t "Start in"}}">
+<input type="hidden" name="action" value="start_app">
+<button name="start_app" value="" aria-pressed="{{eq .StartApp ""}}">{{t "Workspace default"}}</button>
+<button name="start_app" value="workbench" aria-pressed="{{eq .StartApp "workbench"}}">{{t "Workbench"}}</button>
+{{$mine := .StartApp}}{{range .StartApps}}<button name="start_app" value="{{.ID}}" aria-pressed="{{eq $mine .ID}}">{{.Name}}</button>{{end}}
+</form></div>
+</section>
+{{end}}<section class="card" aria-labelledby="names">
 <h2 id="names">{{t "Sign-in names"}}</h2>
 {{$removable := gt (len .Account.Names) 1}}
 {{range $i, $n := .Account.Names}}{{if $removable}}<details class="setting"><summary><span class="setting-text">{{$n.Value}}<span class="hint">{{t "%s, unverified" (t $n.Kind)}}</span></span>{{template "act" (t "Remove")}}</summary>

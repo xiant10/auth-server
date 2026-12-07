@@ -8,7 +8,7 @@ summary: "Sign-in, the front door, the tenant picker and switcher, and one sign-
 
 # Sign-in, landing and moving between apps
 
-Nov 6, 2026, revised Nov 7 · Status: the front door, tenant picker and switcher (sections 1 to 3) built. One sign-out and the sign-in page changes (sections 5 and 7) built and merged Nov 8. Deep links and `max_auth_age` are proposed. Decided Nov 7, replacing Nov 6's app-only sign-out: Sign out from any web app ends every t10 web app in the browser. Decided Nov 6: the console asks for a password again after an hour away. Spans `auth-server`, `workbench`, `t10-console`, `t10-property` and the web kit in `t10-modkit`. It keeps the two addresses in "Admin surfaces" in [`ARCHITECTURE.md`](../../ARCHITECTURE.md).
+Nov 6, 2026, revised Nov 7 and Dec 7 · Status: the front door, tenant picker and switcher (sections 1 to 3) built. The start place (section 8) built Dec 7. One sign-out and the sign-in page changes (sections 5 and 7) built and merged Nov 8. Deep links and `max_auth_age` are proposed. Decided Nov 7, replacing Nov 6's app-only sign-out: Sign out from any web app ends every t10 web app in the browser. Decided Nov 6: the console asks for a password again after an hour away. Spans `auth-server`, `workbench`, `t10-console`, `t10-property` and the web kit in `t10-modkit`. It keeps the two addresses in "Admin surfaces" in [`ARCHITECTURE.md`](../../ARCHITECTURE.md).
 
 ## Summary
 
@@ -64,8 +64,9 @@ The problems behind those results:
 
 | Destinations | Result |
 | --- | --- |
-| One: a member of one tenant with no app, or a platform admin in no tenant | Redirect there |
-| Several | A chooser |
+| One tenant, or the browser's remembered workspace among several | Redirect to the start place there ([section 8](#8-the-start-place)) |
+| A platform admin in no tenant | Redirect to the console |
+| Several tenants, none remembered, or `/?choose=1` | A chooser |
 | None | "You're not in a tenant yet. Ask a tenant admin for an invitation link", with Account and Sign out |
 
 ```text
@@ -85,10 +86,10 @@ The problems behind those results:
 ```
 
 - **`/admin` stops being a dead end.** It keeps its current behaviour for admins, and anyone else goes through the front door.
-- **An invitation lands in its tenant.** `handleJoin` redirects to `<workbench>/t/<tenant>/`, not to account settings.
+- **An invitation lands in its tenant.** `handleJoin` redirects to the person's start place in that tenant, not to account settings.
 - **An account page gets a way back.** Its header shows the same places as the chooser, so nobody gets stuck there.
 
-Someone who opens an app directly stays in that app, and never sees this chooser. It serves only people who arrive at `auth-server` itself, so it doesn't need to remember a last choice.
+Someone who opens an app directly stays in that app, and never sees this chooser. Since Dec 7 the chooser no longer shows to someone with one tenant plus apps or the console: they go to their start place, and reach the rest through the switcher, or "All places" on the account page (`/?choose=1`).
 
 A platform admin with no tenant who opens `workbench` keeps the button to the console, with a corrected message: "You run the platform and aren't in a tenant. Open the platform console". It doesn't redirect automatically, because the console is internal only. Someone off that network would get a browser timeout with no explanation.
 
@@ -213,6 +214,33 @@ Built with section 5.
 - **One workspace question per browser.** The workspace someone picks or opens is remembered in an `auth-server` cookie, and used next time if they're still a member and meet its second-factor rule. Each app switches workspace in its own menu, so nobody is asked again by each app. "Tenant" is "workspace" on these pages.
 - **Language follows the person.** An app sends the language it shows as `ui_locales`, which the sign-in page shows if it's offered, and `auth-server` sends the account's language back as `lang` on the code redirect, which the app's callback hands to the page once. With none chosen on the account page it sends none, and the app shows the browser's language. See [languages.md](languages.md).
 
+## 8. The start place
+
+Added Dec 7 (OpenSpec change `add-start-place`). Nothing said where someone should start, so a deployment made for one business app (Property, CRM) still landed its staff in Workbench, or on the chooser at every sign-in.
+
+Each person has one **start place** per tenant, the first of these they can use there:
+
+| Order | Choice | Set by |
+| --- | --- | --- |
+| 1 | The page they asked for | A link. Always wins, so nothing here moves someone who opened a page |
+| 2 | Their own start app | "Start in" (开始于) on the account page; `start_app` in `/v1/me/preferences` |
+| 3 | The tenant's start app | Administration → Organization → Start page (起始页面) in Workbench; `start_app` on `PATCH /v1/tenants/{id}` |
+| 4 | The deployment's start app | `AUTH_DEFAULT_APP`; a template project with one web app sets it to that app |
+| 5 | Workbench | Nothing |
+
+A start app is a module with an `app` block in the catalog, or `workbench`, which ends the search there. A choice counts only in a tenant where the person can use that app (it's among their apps in homes), so business roles still decide. One they can't use, or a module since removed, is skipped rather than refused. Each tenant in `GET /v1/me/homes` carries the result as `start: {app, url}`.
+
+Where it's used:
+
+| Where | What happens |
+| --- | --- |
+| The front door, `GET /` | Settles a tenant (remembered, else the only one) and redirects to its start |
+| An invitation | Lands on the joined tenant's start |
+| Workbench, right after signing in to its bare address | Redirects to the start when that is another app. A link into Workbench, and a Workbench already signed in, stay put |
+| Native clients, the console, any app's own navigation | Nothing changes |
+
+It never remembers the last app used: a start place comes from choices, so it doesn't drift. An app that's down shows its own unavailable page, as when it's opened directly. A default per business role is left for a later change.
+
 ## Security
 
 | Change | Why it's safe |
@@ -221,6 +249,7 @@ Built with section 5.
 | Picker | Posts same-origin like the other hosted forms. Redemption still checks membership and second factor |
 | `tenant_id` on a code | Set by `auth-server`, not the client. Single-use and PKCE rules don't change |
 | `/v1/me/homes` | Returns the caller's own memberships, and the console address only to platform admins. It decides nothing |
+| Start place | A start URL is one of the person's own places from homes, built from `auth-server`'s config, so a saved `start_app` can never become an open redirect. Setting a tenant's is a tenant-admin route and audited; a person's changes only where they land |
 | `max_auth_age` | Only ever asks for more sign-in, and is checked by `auth-server`, so a client can't skip it |
 | Console with no tenant | Removes tenant context from an operator tool. Platform routes check the platform role. A platform admin's token with no tenant does reach tenant-admin routes, as break-glass, and each use is recorded in that tenant's audit log |
 
@@ -231,7 +260,7 @@ Built with section 5.
 | Merge the console into `workbench` | Platform screens would sit on the public ingress. This was rejected on Nov 3 for that reason |
 | A shared parent-domain cookie | It ties the apps' domains together, and doesn't work across a public and an internal address. Sign-in already works without it |
 | A chooser for everyone after each sign-in | It would add a click to every sign-in for people with one place to go |
-| Remember the last destination and skip the chooser | Only people who arrive at `auth-server` directly see the chooser, so this adds state for little gain |
+| Remember the last destination and skip the chooser | Only people who arrive at `auth-server` directly see the chooser, so this adds state for little gain. Dec 7: the chooser is now skipped through the start place (section 8), which comes from choices, not from history |
 | Sign out ends only the app | Chosen on Nov 6, then replaced on Nov 7: signing back in asked no password, so sign-out looked broken, and a shared computer stayed signed in to the other apps |
 | `auth-server` calls each app to end its session (OIDC back-channel) | Needs a route from `auth-server` to every app, including the console on the internal network, and retries. Asking on focus needs neither |
 | A separate portal service | It would add a service to render one list that `auth-server` already has the data for |
@@ -246,6 +275,7 @@ Built with section 5.
 | 3 | Built: `/v1/me/homes` and the switcher, with its sign-out wording (3, 5) | All three | Inconsistent links, duplicated settings |
 | 4 | Deep links (4) | `workbench`, `t10-console` | Losing your place |
 | 5 | Console sign-out note, built, and `max_auth_age`, proposed (5, 6) | `auth-server`, `t10-console` | A sign-out page that doesn't say what it covered, an idle limit that doesn't re-prompt |
+| 6 | Built Dec 7: the start place (8) | `auth-server`, `workbench`, `t10-template` | A deployment can't say which app it is for |
 | Later | Smaller changes | All three | Polish |
 
 Each step ships on its own, and step 5 is small enough to go first. Step 2's migration is `0009_code_tenant.sql`. Deploy `auth-server` before the apps, because `workbench` and the console no longer have a page for a person who still needs to name a tenant.

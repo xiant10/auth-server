@@ -133,7 +133,12 @@ func TestFrontDoorSendsEachPersonWhereTheyBelong(t *testing.T) {
 	if _, err := h.dir.Add(context.Background(), "test", "ten_acme", root, directory.RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
-	status, _, body = h.signedIn("root").get("/")
+	// One tenant settles it, so a platform admin in one lands there, and asks for
+	// the chooser to reach the console.
+	if status, location, _ := h.signedIn("root").get("/"); status != http.StatusSeeOther || location != testWorkbenchURL+"/t/ten_acme/" {
+		t.Errorf("platform admin in one tenant: %d %s", status, location)
+	}
+	status, _, body = h.signedIn("root").get("/?choose=1")
 	wantPage(t, status, body, http.StatusOK, "Where to?", testWorkbenchURL+"/t/ten_acme/", `href="`+testConsoleURL+`"`, "internal network")
 }
 
@@ -150,12 +155,12 @@ func TestFrontDoorOffersAnAppOnlyWhereSomeoneCanUseIt(t *testing.T) {
 		t.Errorf("no role: %d %s", status, location)
 	}
 	// A tenant admin holds no role, and still sees it, in their own tenant only.
-	status, _, body := h.signedIn("boss").get("/")
+	status, _, body := h.signedIn("boss").get("/?choose=1")
 	wantPage(t, status, body, http.StatusOK, "Where to?", testWorkbenchURL+"/t/ten_acme/", appURL, "Sales work")
 
 	// A module with its own app links there, not through workbench.
 	h.srv.AppURLs = map[string]string{"deals": "http://deals.test"}
-	status, _, body = h.signedIn("boss").get("/")
+	status, _, body = h.signedIn("boss").get("/?choose=1")
 	wantPage(t, status, body, http.StatusOK, "http://deals.test/t/ten_acme/")
 	h.srv.AppURLs = nil
 
@@ -168,7 +173,7 @@ func TestFrontDoorOffersAnAppOnlyWhereSomeoneCanUseIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, _, body = h.signedIn("grace").get("/")
+	status, _, body = h.signedIn("grace").get("/?choose=1")
 	wantPage(t, status, body, http.StatusOK, "Where to?", testWorkbenchURL+"/t/ten_acme/", appURL)
 	grace, _ := h.redeem(h.signedIn("grace"))
 	status, homes := h.do("GET", "/v1/me/homes", grace, nil)
@@ -183,7 +188,7 @@ func TestFrontDoorOffersAnAppOnlyWhereSomeoneCanUseIt(t *testing.T) {
 	if _, err = h.srv.Roles.Assign(ctx, "test", "ten_acme", both, role.ID); err != nil {
 		t.Fatal(err)
 	}
-	status, _, body = h.signedIn("both").get("/")
+	status, _, body = h.signedIn("both").get("/?choose=1")
 	wantPage(t, status, body, http.StatusOK, appURL, testWorkbenchURL+"/t/ten_other/")
 	if strings.Contains(body, testWorkbenchURL+"/t/ten_other/deals") {
 		t.Errorf("an app showed in a tenant with no role in it: %s", body)

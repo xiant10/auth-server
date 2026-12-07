@@ -88,6 +88,10 @@ type pageData struct {
 	BackURL, BackLabel string
 	SignIns            []identity.SignIn
 	CurrentSignIn      string
+	// StartApp is the person's own start choice, and StartApps the apps they can
+	// pick from, across their tenants. No apps hides the choice.
+	StartApp  string
+	StartApps []startOption
 }
 
 // tenantChoice is one tenant on the picker. Href is this same sign-in, naming it.
@@ -792,7 +796,7 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request, p identity.P
 	case err == nil:
 		next := defaultNext
 		if s.WorkbenchURL != "" {
-			next = s.tenantURL(joined.TenantID)
+			next = s.startURL(r, p, joined.TenantID)
 		}
 		http.Redirect(w, r, next, http.StatusSeeOther)
 	case errors.Is(err, directory.ErrExists):
@@ -830,6 +834,11 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, p identit
 	data.SignIns, data.CurrentSignIn = signIns, p.SessionID
 	data.Title, data.Account, data.Wide, data.Here = "Your account", account, true, accountPath
 	data.Languages = languageOf(r).offered
+	data.StartApps = startOptions(found, requestLang(r))
+	if data.StartApp, err = s.Identity.StartApp(r.Context(), p.UserID); err != nil {
+		writeInternal(w, r, err)
+		return
+	}
 	render(w, r, status, "account", data)
 }
 
@@ -882,6 +891,12 @@ func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request, p identit
 			_, err = s.Identity.SetPreferences(ctx, p.UserID, identity.Preferences{Theme: theme})
 		}
 		notice = "Theme saved."
+	case "start_app":
+		err = identity.ErrInvalidPreference
+		if app := r.PostFormValue("start_app"); s.validStartApp(app) {
+			err = s.Identity.SetStartApp(ctx, p.UserID, app)
+		}
+		notice = "Saved. You start there next time you sign in."
 	case "signin_end":
 		// Another browser of this person's. This one signs out with Sign out.
 		if id := r.PostFormValue("signin"); id != p.SessionID {

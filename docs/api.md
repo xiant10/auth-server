@@ -164,9 +164,9 @@ All Public. Each request is signed with the device's keys, as [`mobile-api.md`](
 | `PATCH /v1/me` | User | Change `display_name` |
 | `GET /v1/me/access` | User | What this token can do: `tenant_admin`, `platform_admin`, `platform_verified`, `tenant_verified`, `modules`, `module_admin`, `managed_agents`. For showing, not enforcing |
 | `GET /v1/me/permissions?module=<id>` | User | The caller's business-role grants in that module, in their active tenant |
-| `GET /v1/me/homes` | User | Where they can go: tenants with Workbench links and apps, the console, the account page |
+| `GET /v1/me/homes` | User | Where they can go: tenants with Workbench links and apps, each tenant's `start` (`app`, `url`: where they start after signing in), the console, the account page |
 | `GET`, `PUT /v1/me/auto-apply` | User | `{modules}`: the modules, by action prefix such as `work`, whose propose actions the person lets their assistant apply without asking, in the token's tenant. Empty by default. `PUT` replaces the list and is audited (`auto_apply.set`). An agent's token has no session, so it can never change this |
-| `GET`, `PUT /v1/me/preferences` | User | `language`, `theme` and `greeting`, and the `languages` the deployment offers (`AUTH_LANGUAGES`). `PUT` changes only the fields given, and refuses a language not offered |
+| `GET`, `PUT /v1/me/preferences` | User | `language`, `theme`, `greeting` and `start_app`, and the `languages` the deployment offers (`AUTH_LANGUAGES`). `PUT` changes only the fields given, and refuses a language not offered. `start_app` is `workbench`, a module with an app, or empty to clear it |
 | `GET /v1/me/session` | User | `{"status": "ok"}` while the session behind the token is alive, else `401` |
 | `POST /v1/rooms/admission` | User | Join a call: `{room, tenant?, client?}`, answering `room_token`, `room_name`, `identity`, `assertion`, `server_url`, `expires_at`, `can_publish`. See [`service-api.md`](guides/service-api.md#room-admission) |
 
@@ -208,7 +208,7 @@ Tenant admin routes, under `/v1/tenants/{id}`.
 
 | Method and path | Does |
 | --- | --- |
-| `GET`, `PATCH /v1/tenants/{id}` | Read the tenant, or set `require_mfa`. Turning it on needs the caller to have signed in with a second factor (`409 mfa_needed`) |
+| `GET`, `PATCH /v1/tenants/{id}` | Read the tenant, with `start_app`, the deployment's `default_app` and `start_apps` (the deployment's apps, `id`, `label`, `label_zh`), or set `require_mfa`, `start_app` or both. Turning on `require_mfa` needs the caller to have signed in with a second factor (`409 mfa_needed`). `start_app` is `workbench`, a module with an app, or empty for the deployment's default; it is audited as `tenant.start_app_changed` |
 | `GET /members` | Members with names, roles, status, manager and unit |
 | `PATCH /members/{user}` | Change `role` (`member` or `admin`) or `status` (`active` or `inactive`). The last admin can't go (`409 last_admin`) |
 | `POST /members/{user}/reset-link` | A one-time password reset link to hand over |

@@ -92,6 +92,9 @@ type Deps struct {
 	ConsoleURL, WorkbenchURL string
 	// AppURLs are modules with their own web app, for the landing page.
 	AppURLs map[string]string
+	// DefaultApp is the deployment's start app (AUTH_DEFAULT_APP), already checked
+	// against the catalog: a module with an app, or empty for Workbench.
+	DefaultApp string
 	// TrustProxy reads the client IP from X-Forwarded-For.
 	TrustProxy bool
 	// Partners is partner sign-in, nil unless AUTH_PARTNERS=on; its routes then

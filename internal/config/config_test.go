@@ -162,3 +162,10 @@ func TestLoad_FakeOIDCNeedsDevMode(t *testing.T) {
 		t.Fatalf("dev mode: %v, %v", cfg.FakeOIDC, err)
 	}
 }
+
+func TestLoad_DefaultApp(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"AUTH_DEFAULT_APP": " crm "}))
+	if err != nil || cfg.DefaultApp != "crm" {
+		t.Fatalf("DefaultApp = %q, err %v", cfg.DefaultApp, err)
+	}
+}

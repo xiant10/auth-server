@@ -207,6 +207,19 @@ func (c *Catalog) Module(id string) (Module, bool) {
 	return c.modules[i], true
 }
 
+// StartWorkbench is the start app that means Workbench, rather than a module.
+const StartWorkbench = "workbench"
+
+// ValidStartApp reports whether id may be saved as a start app: empty for no
+// choice, Workbench, or a deployed module with an app.
+func (c *Catalog) ValidStartApp(id string) bool {
+	if id == "" || id == StartWorkbench {
+		return true
+	}
+	m, ok := c.Module(id)
+	return ok && m.App != nil
+}
+
 // Grants reports whether a key confers anything here: its module is deployed
 // and it isn't retired.
 func (c *Catalog) Grants(key string) bool {

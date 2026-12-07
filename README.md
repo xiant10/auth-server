@@ -108,7 +108,7 @@ Routes and their access live in one table in `internal/server/server.go`. A rout
 authctl gen-key
 authctl gen-totp-key
 authctl bootstrap --username root --tenant-id ten_acme --tenant-name Acme
-authctl add-user --username grace --tenant-id ten_acme --role member
+authctl add-user --username grace --tenant-id ten_acme --role member --display-name "Grace Hopper"
 authctl service-add --name agent-pi
 ```
 

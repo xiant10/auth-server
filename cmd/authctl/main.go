@@ -183,6 +183,7 @@ func addUser(ctx context.Context, args []string) error {
 	username := fs.String("username", "", "sign-in name")
 	tenantID := fs.String("tenant-id", "", "tenant to join")
 	role := fs.String("role", directory.RoleMember, "member or admin")
+	displayName := fs.String("display-name", "", "the name teammates see; without one, they see a stand-in until the user sets it")
 	fs.Parse(args)
 	if *username == "" || *tenantID == "" {
 		return errors.New("add-user needs --username and --tenant-id")
@@ -203,7 +204,7 @@ func addUser(ctx context.Context, args []string) error {
 		return err
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		userID, err := ids.CreateUser(ctx, tx, actor, identity.NewUser{Name: *username, Password: password})
+		userID, err := ids.CreateUser(ctx, tx, actor, identity.NewUser{Name: *username, Password: password, DisplayName: strings.TrimSpace(*displayName)})
 		if err != nil {
 			return err
 		}

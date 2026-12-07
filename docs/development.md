@@ -262,7 +262,8 @@ authctl bootstrap \
 authctl add-user \
   --username alice \
   --tenant-id ten_acme \
-  --role member             # "member" or "admin"
+  --display-name "Alice Chen" \
+  --role member             # "member" or "admin"; --display-name is what teammates see, optional
 
 # 4. Service Account Lifecycle (Zero-Downtime Secret Rotation)
 authctl service-add --name agent-pi       # Registers service and outputs secret

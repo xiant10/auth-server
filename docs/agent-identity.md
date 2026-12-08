@@ -88,6 +88,8 @@ The owner sees each read: `GET /v1/me/session-reads` lists who opened which of t
 
 A person may let their assistant apply a module's propose actions without asking, per module and per tenant (`PUT /v1/me/auto-apply`, from Workbench's Settings). The grant action is `<prefix>:apply`. A runtime asks for it like any action, within its `clients.yaml` list, and the grant keeps it. The chain a module reads (`GET /v1/grants/{id}/chain`) carries it only while the chain's principal is a person who chose that module, so turning it on or off reaches a running agent within the verifier's 60-second chain cache, with no new grant. Narrowing on read, not on creation, is deliberate: a child grant must be a subset of its parent, so a grant made while the switch was off could never gain it otherwise. A tenant agent account's chain never carries it: agent teammates act as themselves. See the workspace's `contracts/ontology/README.md`, "Auto-apply".
 
+**Memory.** The memory module, `t10-memory`, takes the usual ontology actions under its own prefix: `memory:read`, `memory:propose`, `memory:act`, and `memory:apply` on the chain while the person lets their assistant save to memory without asking. Every runtime that acts for someone may ask for them in `clients.yaml`, with the audience `t10-memory`; `t10-runner` asks for `memory:read` and `memory:act`, so an external teammate can search and suggest. No `knowledge:*` or `work:*` action confers any of them. What an agent account may do with them is the module's rule, not auth-server's: it only suggests, and a person makes memory active. Org memory's curators hold the business permission `memory:curate` from the module's catalog file.
+
 ## Changes to `auth-server`
 
 | Change | For |

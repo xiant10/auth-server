@@ -96,6 +96,9 @@ type Grant struct {
 	Trigger    string `json:"trigger,omitempty"`
 	Automation string `json:"automation,omitempty"`
 	Standing   bool   `json:"standing,omitempty"`
+	// Simulate marks a test run: its tokens carry sim, and the tool gateway
+	// withholds every effect. Children always keep it.
+	Simulate bool `json:"simulate,omitempty"`
 	// GivenBy is the tenant admin who gave an agent account's standing grant,
 	// the tenant's consent. Empty for a person's own.
 	GivenBy string `json:"given_by,omitempty"`
@@ -120,6 +123,10 @@ type GrantRequest struct {
 	// one firing. Every other child inherits its parent's.
 	Trigger    string
 	Automation string
+	// Simulate asks for a test run's grant, which only takes effects away, so
+	// any user grant or firing may ask. A standing grant may not: it's consent,
+	// not a run.
+	Simulate bool
 }
 
 func (r GrantRequest) ttl() time.Duration {
@@ -173,6 +180,9 @@ func (s *Service) CreateRoot(ctx context.Context, caller Caller, userID, tenantI
 	if r.Standing && caller.Name != StandingRuntime {
 		return nil, fmt.Errorf("%w: only %s may hold a standing grant", ErrGrantRequest, StandingRuntime)
 	}
+	if r.Standing && r.Simulate {
+		return nil, fmt.Errorf("%w: a standing grant is consent, and can't be simulated", ErrGrantRequest)
+	}
 	constraints, err := r.constraints()
 	if err != nil {
 		return nil, err
@@ -182,7 +192,7 @@ func (s *Service) CreateRoot(ctx context.Context, caller Caller, userID, tenantI
 	}
 	g := &Grant{
 		ID: ids.New("grt"), RuntimeID: caller.ID, UserID: userID, TenantID: tenantID,
-		Actions: r.Actions, Audiences: r.Audiences, Constraints: constraints, Depth: 1, Trigger: TriggerUser,
+		Actions: r.Actions, Audiences: r.Audiences, Constraints: constraints, Depth: 1, Trigger: TriggerUser, Simulate: r.Simulate,
 	}
 	ttl := r.ttl()
 	if r.Standing {
@@ -207,6 +217,9 @@ func (s *Service) CreatePlatformRoot(ctx context.Context, caller Caller, userID 
 	}
 	if r.Standing || r.Trigger != "" || r.Automation != "" {
 		return nil, fmt.Errorf("%w: a platform grant is one person's run", ErrGrantRequest)
+	}
+	if r.Simulate {
+		return nil, fmt.Errorf("%w: a platform grant isn't simulated", ErrGrantRequest)
 	}
 	constraints, err := r.constraints()
 	if err != nil {
@@ -255,6 +268,9 @@ func (s *Service) CreateAgentStanding(ctx context.Context, caller Caller, adminI
 	}
 	if !r.Standing || caller.Name != StandingRuntime {
 		return nil, fmt.Errorf("%w: an agent account's grant is a standing grant held by %s", ErrGrantRequest, StandingRuntime)
+	}
+	if r.Simulate {
+		return nil, fmt.Errorf("%w: a standing grant is consent, and can't be simulated", ErrGrantRequest)
 	}
 	if err := s.checkRuntime(caller, r); err != nil {
 		return nil, err
@@ -312,10 +328,15 @@ func (s *Service) CreateChild(ctx context.Context, caller Caller, parentID strin
 	if err != nil {
 		return nil, err
 	}
+	if r.Simulate && parent.Platform {
+		return nil, fmt.Errorf("%w: a platform grant isn't simulated", ErrGrantRequest)
+	}
 	g := &Grant{
 		ID: ids.New("grt"), ParentID: parent.ID, RuntimeID: caller.ID, UserID: parent.UserID, TenantID: parent.TenantID, Platform: parent.Platform,
 		Actions: r.Actions, Audiences: r.Audiences, Constraints: constraints, Depth: parent.Depth + 1,
 		Trigger: trigger, Automation: automation,
+		// A test run's children are test runs too, whatever they ask.
+		Simulate: parent.Simulate || r.Simulate,
 	}
 	ttl := min(r.ttl(), time.Until(parent.ExpiresAt))
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return insertGrant(ctx, tx, g, ttl) })
@@ -366,11 +387,11 @@ func insertGrant(ctx context.Context, tx pgx.Tx, g *Grant, ttl time.Duration) er
 	}
 	err := tx.QueryRow(ctx,
 		`INSERT INTO auth.agent_grants (id, parent_id, runtime_id, user_id, tenant_id, actions, audiences, constraints, depth,
-		                                trigger, automation, standing, given_by, expires_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() + make_interval(secs => $14))
+		                                trigger, automation, standing, given_by, simulate, expires_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now() + make_interval(secs => $15))
 		 RETURNING created_at, expires_at`,
 		g.ID, parent, g.RuntimeID, g.UserID, g.TenantID, g.Actions, g.Audiences, string(g.Constraints), g.Depth,
-		g.Trigger, g.Automation, g.Standing, g.GivenBy, ttl.Seconds(),
+		g.Trigger, g.Automation, g.Standing, g.GivenBy, g.Simulate, ttl.Seconds(),
 	).Scan(&g.CreatedAt, &g.ExpiresAt)
 	if err != nil {
 		return fmt.Errorf("insert grant: %w", err)
@@ -379,7 +400,7 @@ func insertGrant(ctx context.Context, tx pgx.Tx, g *Grant, ttl time.Duration) er
 		Actor: "service:" + g.RuntimeID, Scope: grantScope(g.TenantID), Action: "grant.create", Target: g.ID,
 		Outcome: audit.Success, Detail: map[string]any{
 			"user": g.UserID, "parent": g.ParentID, "actions": g.Actions, "audiences": g.Audiences,
-			"trigger": g.Trigger, "automation": g.Automation, "standing": g.Standing, "given_by": g.GivenBy,
+			"trigger": g.Trigger, "automation": g.Automation, "standing": g.Standing, "given_by": g.GivenBy, "simulate": g.Simulate,
 		},
 	})
 }
@@ -398,7 +419,7 @@ func (s *Service) chain(ctx context.Context, id string) ([]Grant, error) {
 			SELECT g.*, c.distance + 1 FROM auth.agent_grants g JOIN chain c ON g.id = c.parent_id
 		)
 		SELECT c.id, COALESCE(c.parent_id, ''), c.runtime_id, c.user_id, c.tenant_id, c.actions, c.audiences,
-		       c.constraints, c.depth, c.trigger, c.automation, c.standing, c.created_at, c.expires_at,
+		       c.constraints, c.depth, c.trigger, c.automation, c.standing, c.simulate, c.created_at, c.expires_at,
 		       CASE WHEN sa.status = 'active' THEN c.revoked_at ELSE COALESCE(c.revoked_at, now()) END
 		FROM chain c JOIN auth.service_accounts sa ON sa.id = c.runtime_id
 		ORDER BY c.distance DESC`, id)
@@ -408,7 +429,7 @@ func (s *Service) chain(ctx context.Context, id string) ([]Grant, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Grant, error) {
 		var g Grant
 		err := row.Scan(&g.ID, &g.ParentID, &g.RuntimeID, &g.UserID, &g.TenantID, &g.Actions, &g.Audiences,
-			&g.Constraints, &g.Depth, &g.Trigger, &g.Automation, &g.Standing, &g.CreatedAt, &g.ExpiresAt, &g.RevokedAt)
+			&g.Constraints, &g.Depth, &g.Trigger, &g.Automation, &g.Standing, &g.Simulate, &g.CreatedAt, &g.ExpiresAt, &g.RevokedAt)
 		g.Platform = g.TenantID == PlatformTenant
 		return g, err
 	})
@@ -504,7 +525,7 @@ func (s *Service) tokenAudiences(g Grant) []string {
 func (s *Service) delegation(g Grant, audiences []string) Delegation {
 	return Delegation{
 		UserID: g.UserID, TenantID: g.TenantID, RuntimeID: g.RuntimeID, GrantID: g.ID, Scope: scopeOf(g.Actions),
-		Audiences: audiences, Trigger: g.Trigger, Automation: g.Automation, Platform: g.Platform,
+		Audiences: audiences, Trigger: g.Trigger, Automation: g.Automation, Platform: g.Platform, Simulate: g.Simulate,
 	}
 }
 

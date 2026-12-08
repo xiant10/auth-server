@@ -306,6 +306,14 @@ Effective access is the user's current permissions, intersected with the grant c
 
 A grant ID is safe to persist, unlike a token. `agent-pi` can store it, so a run resumed after a restart can exchange it for a fresh token instead of asking the user to reconnect.
 
+#### Simulated grants
+
+A tenant admin trying a draft of an agent's or a teammate's configuration needs real behaviour with no real effects. A grant marked `simulate` gives that: its delegated tokens carry `sim: true`, and `ai-gateway-tools`, which every tool call already passes, forwards only reads and module actions as `check: true`, and answers everything else as simulated.
+
+- **Who may ask.** A runtime, on a user grant or on one firing of a standing grant, as `t10-automations` does for a test of a teammate. Simulation only takes effects away, so it needs no right beyond the grant's. A standing grant is consent, not a run, and a platform grant is never simulated.
+- **It can't be shed.** A child of a simulated grant is simulated whatever it asks, so delegation can't turn a test into a real run.
+- **It isn't a trigger.** A test firing of a teammate is still `event`; the trigger says why a run runs, and simulation is a separate fact on the grant.
+
 #### Platform grants
 
 Platform admins hold no tenant membership, so a grant can't bind them to one. The SRE agent in the optional `t10-ops` add-on still has to act for a person, so that every read it makes is theirs.

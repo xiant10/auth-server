@@ -39,6 +39,9 @@ type Claims struct {
 	// Platform is set on a platform grant's tokens, whose tid is the reserved
 	// "platform".
 	Platform bool `json:"plat,omitempty"`
+	// Sim is set on a simulated grant's tokens: a test run, whose effects the
+	// tool gateway withholds.
+	Sim bool `json:"sim,omitempty"`
 	// PartnerID and AMR are set on a session a partner started: which partner,
 	// and "partner", with "mfa" when it vouched for a second factor.
 	PartnerID string   `json:"pid,omitempty"`
@@ -100,7 +103,7 @@ func (i *Issuer) MintService(serviceID string) (string, time.Time, error) {
 func (i *Issuer) MintDelegated(d agents.Delegation, ttl time.Duration) (string, time.Time, error) {
 	claims := Claims{
 		TenantID: d.TenantID, Scope: d.Scope, Actor: &Actor{Subject: d.RuntimeID}, Grant: d.GrantID,
-		Trigger: d.Trigger, Automation: d.Automation, Platform: d.Platform,
+		Trigger: d.Trigger, Automation: d.Automation, Platform: d.Platform, Sim: d.Simulate,
 	}
 	return i.sign(d.UserID, d.Audiences, ttl, claims)
 }

@@ -83,6 +83,10 @@ type Agent struct {
 	// did. Both come from the signed token, never from a header.
 	Trigger    string
 	Automation string
+	// Simulated marks a run whose grant is simulated, a test of a draft: the
+	// tool gateway forwards only reads and checks, and answers every other call
+	// itself. It comes from the signed token's sim claim.
+	Simulated bool
 	// Chain runs from the root grant to this one.
 	Chain []Link
 }
@@ -140,6 +144,7 @@ type claims struct {
 	Trigger    string `json:"trg"`
 	Automation string `json:"automation"`
 	Platform   bool   `json:"plat"`
+	Simulated  bool   `json:"sim"`
 }
 
 type cachedChain struct {
@@ -211,7 +216,8 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Identity, error) {
 		}
 		identity.UserID = parsed.Subject
 		identity.Agent = &Agent{
-			Runtime: parsed.Actor.Subject, GrantID: parsed.Grant, Trigger: parsed.Trigger, Automation: parsed.Automation, Chain: chain,
+			Runtime: parsed.Actor.Subject, GrantID: parsed.Grant, Trigger: parsed.Trigger, Automation: parsed.Automation,
+			Simulated: parsed.Simulated, Chain: chain,
 		}
 		// Both the signed claim and the live chain must say platform, so a
 		// tenant grant can't pass for one, nor a platform grant lose the mark.

@@ -108,6 +108,8 @@ func (s *Server) handleCreateGrant(w http.ResponseWriter, r *http.Request, p ide
 		Standing     bool            `json:"standing"`
 		Trigger      string          `json:"trigger"`
 		Automation   string          `json:"automation"`
+		// Simulate asks for a test run, whose effects the tool gateway withholds.
+		Simulate bool `json:"simulate"`
 		// Principal names an agent account for a standing grant: the tenant's
 		// consent, given with a tenant admin's live token.
 		Principal string `json:"principal"`
@@ -119,6 +121,7 @@ func (s *Server) handleCreateGrant(w http.ResponseWriter, r *http.Request, p ide
 	asked := agents.GrantRequest{
 		Actions: req.Actions, Audiences: req.Audiences, Constraints: req.Constraints,
 		TTL: time.Duration(req.TTLSeconds) * time.Second, Standing: req.Standing, Trigger: req.Trigger, Automation: req.Automation,
+		Simulate: req.Simulate,
 	}
 	var grant *agents.Grant
 	var err error

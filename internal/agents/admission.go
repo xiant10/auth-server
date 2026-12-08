@@ -111,6 +111,8 @@ type Delegation struct {
 	Trigger, Automation                         string
 	// Platform marks a platform grant's token with plat.
 	Platform bool
+	// Simulate marks a test run's token with sim.
+	Simulate bool
 }
 
 // LiveKit holds the only copy of the LiveKit API secret. The zero value means

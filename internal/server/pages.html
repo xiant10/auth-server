@@ -37,7 +37,6 @@ button.quiet:hover { background: var(--sunken); filter: none; }
 button.danger { background: var(--danger); border-color: var(--danger); color: var(--panel); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mark { display: inline-block; width: 2rem; height: 2rem; object-fit: contain; flex: none; vertical-align: middle; }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1.15rem; margin-bottom: 1rem; box-shadow: var(--shadow); }
 .hint { color: var(--muted); font-size: .875rem; }
 summary { cursor: pointer; }
 .lang { display: grid; grid-template-columns: auto auto; gap: 2px; margin: 0; padding: 2px; background: var(--sunken); border-radius: 8px; }
@@ -121,9 +120,10 @@ h2 { font-size: .76rem; color: var(--muted); font-weight: 600; letter-spacing: .
 :lang(zh-Hans) h2 { font-size: .8rem; letter-spacing: 0; }
 html { scroll-padding-top: 1.5rem; }
 main.page { padding: 2rem clamp(1rem, 3vw, 2.5rem) 3rem; display: flex; flex-direction: column; gap: .85rem; }
-main.page > * { width: 100%; max-width: 1180px; margin-inline: auto; }
+main.page > * { width: 100%; max-width: 46rem; margin-inline: auto; }
 main.page .error, main.page .notice { margin-block: 0; border-radius: 10px; padding: .55rem .8rem; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: .9rem 1.1rem .3rem; box-shadow: var(--shadow-sm); }
+.card > .hint { margin: 0 0 .15rem; }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .6rem 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; margin: 0; }
 .setting:last-child { border-bottom: 0; }
 .setting-text { display: flex; flex-direction: column; flex: 1; min-width: min(220px, 100%); font-weight: 500; font-size: .93rem; overflow-wrap: anywhere; }
@@ -140,7 +140,7 @@ details.setting[open] > summary .when-closed, details.setting:not([open]) > summ
 .tab:hover { color: var(--text); }
 /* Tabs need no script: the address fragment picks the panel, and Profile shows when none is picked. */
 .panel { display: none; }
-.panel:target, main.page:not(:has(.panel:target)) #profile { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr)); gap: .85rem; align-items: start; }
+.panel:target, main.page:not(:has(.panel:target)) #profile { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; }
 main.page:has(#profile:target) a[href="#profile"], main.page:not(:has(.panel:target)) a[href="#profile"], main.page:has(#security:target) a[href="#security"], main.page:has(#devices:target) a[href="#devices"], main.page:has(#sessions:target) a[href="#sessions"] { color: var(--accent); border-bottom-color: var(--accent); }
 .panel > .card { margin: 0; }
 .who { display: flex; align-items: center; gap: .9rem; flex: 1; min-width: min(220px, 100%); }

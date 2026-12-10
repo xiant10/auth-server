@@ -90,6 +90,8 @@ A person may let their assistant apply a module's propose actions without asking
 
 **Memory.** The memory module, `t10-memory`, takes the usual ontology actions under its own prefix: `memory:read`, `memory:propose`, `memory:act`, and `memory:apply` on the chain while the person lets their assistant save to memory without asking. Every runtime that acts for someone may ask for them in `clients.yaml`, with the audience `t10-memory`; `t10-runner` asks for `memory:read` and `memory:act`, so an external teammate can search and suggest. No `knowledge:*` or `work:*` action confers any of them. What an agent account may do with them is the module's rule, not auth-server's: it only suggests, and a person makes memory active. Org memory's curators hold the business permission `memory:curate` from the module's catalog file.
 
+**Workspaces.** `t10-sandbox` gives each conversation on agent-ti a sandboxed workspace, reached only through the tool gateway's `/mcp/workspace`. Its action is `workspace:use` and its audience `t10-sandbox`, on `agent-ti` and on the runtimes whose grants are its parents (the voice worker and `t10-automations`). The gateway exchanges a run's token for `t10-sandbox`, and the exchanged token keeps `sim`, so a simulated run's workspace stays apart from real ones. `t10-sandbox` also has a service account of its own, made by `deploy/setup.sh` from `T10_SANDBOX_SECRET`, for reading `t10-sessions`' and `t10-agent-control`'s feeds.
+
 ## Changes to `auth-server`
 
 | Change | For |

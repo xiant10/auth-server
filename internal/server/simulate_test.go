@@ -90,3 +90,31 @@ func TestStandingGrantsAreNeverSimulatedButFiringsMayBe(t *testing.T) {
 		t.Errorf("an ordinary firing's token has sim: %v", claims)
 	}
 }
+
+// The tool gateway exchanges a run's token for the module's audience. The
+// exchanged token keeps sim, so a server the gateway runs fully under
+// simulation, such as t10-sandbox's workspaces, can keep the test apart, and
+// an ordinary run's exchanged token never gains it.
+func TestExchangeKeepsSim(t *testing.T) {
+	h := newHarness(t, true)
+	h.tenant("ten_acme")
+	h.user("ada", map[string]string{"ten_acme": directory.RoleMember})
+	user := h.login("ada", "ten_acme")
+
+	status, body := h.createGrant(gatedRuntime, map[string]any{
+		"subject_token": user, "simulate": true, "actions": []string{"crm:read"}, "audiences": []string{listedService, toolGateway},
+	})
+	h.wantStatus(status, body, http.StatusCreated)
+	status, body = h.tokenExchange(toolGateway, h.mint(gatedRuntime, body["id"].(string)), listedService)
+	h.wantStatus(status, body, http.StatusOK)
+	if claims := unverifiedClaims(t, body["access_token"].(string)); claims["sim"] != true {
+		t.Fatalf("a simulated run's exchanged token has no sim: %v", claims)
+	}
+
+	plain := h.mint(gatedRuntime, h.grant(gatedRuntime, user, []string{"crm:read"}, []string{listedService, toolGateway}))
+	status, body = h.tokenExchange(toolGateway, plain, listedService)
+	h.wantStatus(status, body, http.StatusOK)
+	if claims := unverifiedClaims(t, body["access_token"].(string)); claims["sim"] != nil {
+		t.Fatalf("an ordinary run's exchanged token has sim: %v", claims)
+	}
+}

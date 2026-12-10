@@ -30,6 +30,8 @@ service ai-gateway-llm "${AI_GATEWAY_LLM_SECRET:-}"
 service t10-automations "${T10_AUTOMATIONS_SECRET:-}"
 service t10-runner "${T10_RUNNER_SECRET:-}"
 service t10-sessions "${T10_SESSIONS_SECRET:-}"
+# t10-sandbox reads t10-sessions' and t10-agent-control's feeds as itself.
+service t10-sandbox "${T10_SANDBOX_SECRET:-}"
 # The t10-ops add-on: t10-ops reads the SRE agent's grant chains, and agent-sre
 # makes them. Both only where the add-on is installed.
 service t10-ops "${T10_OPS_SECRET:-}"

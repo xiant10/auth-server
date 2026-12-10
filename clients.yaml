@@ -74,8 +74,8 @@ runtimes:
     # reaches assistants, which draft in collab and never write directly, unless
     # the person let them act without asking (work:apply, which auth-server keeps
     # on a chain only while the person chooses it).
-    actions: [agent:use, work:read, work:propose, work:act, work:apply, knowledge:read, memory:read, memory:propose, memory:act, memory:apply]
-    audiences: [agent-pi, agent-ti, t10-collab, t10-knowledge, ai-gateway-tools, ai-gateway-llm, t10-memory]
+    actions: [agent:use, work:read, work:propose, work:act, work:apply, knowledge:read, memory:read, memory:propose, memory:act, memory:apply, workspace:use]
+    audiences: [agent-pi, agent-ti, t10-collab, t10-knowledge, ai-gateway-tools, ai-gateway-llm, t10-memory, t10-sandbox]
   - name: agent-pi
     actions: [agent:use, work:read, work:propose, work:act, work:apply, knowledge:read, memory:read, memory:propose, memory:act, memory:apply]
     audiences: [agent-pi, t10-collab, t10-knowledge, ai-gateway-tools, ai-gateway-llm, t10-memory]
@@ -91,8 +91,10 @@ runtimes:
     # without a draft where the person lets it (work:apply). work:write and
     # work:send serve agent teammates only: t10-collab's own write and send tools
     # serve only runs whose principal is an agent account.
-    actions: [agent:use, work:read, work:propose, work:act, work:apply, work:write, work:send, knowledge:read, memory:read, memory:propose, memory:act, memory:apply]
-    audiences: [agent-ti, t10-collab, t10-knowledge, ai-gateway-tools, ai-gateway-llm, t10-memory]
+    # workspace:use and t10-sandbox: the conversation's workspace, a sandbox
+    # t10-sandbox runs, reached only through the tool gateway's /mcp/workspace.
+    actions: [agent:use, work:read, work:propose, work:act, work:apply, work:write, work:send, knowledge:read, memory:read, memory:propose, memory:act, memory:apply, workspace:use]
+    audiences: [agent-ti, t10-collab, t10-knowledge, ai-gateway-tools, ai-gateway-llm, t10-memory, t10-sandbox]
     tool_audience: ai-gateway-tools
     model_audience: ai-gateway-llm
   # The SRE agent, in the optional t10-ops add-on: an agent-ti workload of its
@@ -117,12 +119,12 @@ runtimes:
     # A person's automation runs an assistant, which drafts (work:propose,
     # work:act, and work:apply where the person lets it act without asking); an
     # agent account's runs a teammate (work:write, work:send).
-    actions: [agent:use, work:read, work:propose, work:act, work:apply, work:write, work:send, knowledge:read, memory:read, memory:propose, memory:act, memory:apply]
+    actions: [agent:use, work:read, work:propose, work:act, work:apply, work:write, work:send, knowledge:read, memory:read, memory:propose, memory:act, memory:apply, workspace:use]
     # agent-ti, for automations on ti, such as an agent teammate's intake.
     # t10-runner, so an external teammate's firing can be its parent, and
     # t10-sessions, which that firing names when the teammate keeps its
     # conversations in t10, so the runner's archive token can be minted.
-    audiences: [ai-gateway, agent-pi, agent-ti, t10-runner, t10-collab, t10-knowledge, ai-gateway-tools, ai-gateway-llm, t10-sessions, t10-memory]
+    audiences: [ai-gateway, agent-pi, agent-ti, t10-runner, t10-collab, t10-knowledge, ai-gateway-tools, ai-gateway-llm, t10-sessions, t10-memory, t10-sandbox]
   # External agent teammates: their runs happen on a runner outside t10, such
   # as a coding agent beside a repository. t10-automations holds this account
   # and mints each firing's tokens as it, so a runner never holds a secret of
